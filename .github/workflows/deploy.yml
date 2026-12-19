@@ -1,0 +1,73 @@
+# 单词查询网页 —— GitHub Pages 自动部署
+# 前置：仓库 Settings → Pages → Build and deployment → Source 设为 "GitHub Actions"
+name: Deploy to GitHub Pages
+
+on:
+  # 推送到 main 分支自动部署
+  push:
+    branches: [main]
+  # 允许在 Actions 页面手动触发（用于重新发布 / 排查）
+  workflow_dispatch:
+
+# GitHub Pages 部署所需的最小权限
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 防止多个部署并发：同一并发组内的后续运行会排队等待，
+# 而不是打断正在进行的部署（cancel-in-progress: false 是 Pages 官方推荐值）。
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # 注意：VITE_ 前缀变量会在构建时被内联进静态产物，属于公开信息。
+      # 值来自仓库 Variables（Settings → Secrets and variables → Actions → Variables），
+      # 严禁把 service_role key / LLM API Key 配到这里。
+      # --base=./ 使用相对资源路径，保证在 https://<user>.github.io/<repo>/ 子路径下也能正确加载。
+      - name: Build
+        run: npm run build -- --base=./
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://szbttcabjvficlibwebt.supabase.co' }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || 'sb_publishable_1SsXrw7m1hcGATOc5dkVUg_tSeUNDWG' }}
+          # 可选：值为 'true' 时显示 Google OAuth 按钮。
+          # 仓库未配置该 Variable 时为空字符串，按钮默认隐藏，不影响构建与邮箱 OTP 登录。
+          VITE_SUPABASE_GOOGLE_ENABLED: ${{ vars.VITE_SUPABASE_GOOGLE_ENABLED }}
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
