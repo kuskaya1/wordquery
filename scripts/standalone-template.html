@@ -218,6 +218,67 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
 }
 .icon-btn:hover { background: var(--danger-soft); color: var(--danger); }
 
+/* ============ Header nav ============ */
+.app-header__right { display: flex; align-items: center; gap: 12px; }
+.app-nav {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 3px; border-radius: 999px;
+  background: var(--bg-soft); border: 1px solid var(--border);
+}
+.app-nav__link {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 38px; padding: 0 16px; border-radius: 999px;
+  color: var(--muted); font-size: 13px; font-weight: 650; text-decoration: none;
+  transition: background .15s, color .15s, box-shadow .15s;
+}
+.app-nav__link:hover { color: var(--primary); }
+.app-nav__link--active {
+  background: var(--surface); color: var(--primary);
+  box-shadow: 0 1px 4px rgba(31, 41, 80, .10);
+}
+
+/* ============ About ============ */
+.about-hero { display: flex; align-items: center; gap: 16px; }
+.about-hero__mark {
+  display: inline-grid; place-items: center; flex: none;
+  width: 52px; height: 52px; border-radius: 14px;
+  background: linear-gradient(135deg, var(--primary), var(--accent));
+  color: #fff; font-weight: 800; font-size: 16px; letter-spacing: -0.5px;
+}
+.about-list { list-style: none; margin: 0; padding: 0; }
+.about-list li {
+  position: relative; padding: 9px 0 9px 22px;
+  border-top: 1px solid var(--border);
+}
+.about-list li:first-child { border-top: 0; }
+.about-list li::before {
+  content: ''; position: absolute; left: 4px; top: 20px;
+  width: 7px; height: 7px; border-radius: 50%; background: var(--primary);
+}
+.about-list strong { font-weight: 700; }
+.jump-card {
+  display: flex; align-items: center; gap: 16px; width: 100%;
+  padding: 18px 20px; border-radius: var(--radius-sm);
+  background: linear-gradient(135deg, var(--primary), var(--accent));
+  color: #fff; text-decoration: none;
+  box-shadow: 0 8px 22px rgba(79, 70, 229, .22);
+  transition: transform .15s, box-shadow .15s;
+}
+.jump-card:hover { transform: translateY(-2px); box-shadow: 0 12px 28px rgba(79, 70, 229, .32); }
+.jump-card__icon {
+  display: inline-grid; place-items: center; flex: none;
+  width: 46px; height: 46px; border-radius: 12px;
+  background: rgba(255, 255, 255, .18); font-size: 22px;
+}
+.jump-card__body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.jump-card__title { font-size: 18px; font-weight: 750; letter-spacing: -.3px; }
+.jump-card__desc { font-size: 13px; opacity: .9; }
+.jump-card__arrow { flex: none; font-size: 26px; font-weight: 700; line-height: 1; transition: transform .15s; }
+.jump-card:hover .jump-card__arrow { transform: translateX(4px); }
+.about-note { color: var(--muted); font-size: 12px; margin-top: 12px; }
+.about-back { display: flex; justify-content: center; margin-top: 28px; }
+.about-back .btn { text-decoration: none; }
+
 /* ============ Responsive & preferences ============ */
 @media (max-width: 720px) {
   .page { padding: 28px 14px 56px; }
@@ -233,9 +294,15 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
   .history-panel__actions .btn { flex: 1; padding: 0 8px; }
   .history-item { flex-wrap: wrap; }
   .history-item__time { font-size: 11px; }
+  .about-hero { gap: 12px; }
+  .jump-card { padding: 16px; gap: 12px; }
+}
+@media (max-width: 560px) {
+  .app-header__inner { flex-wrap: wrap; gap: 10px; }
+  .app-header__right { width: 100%; justify-content: space-between; }
 }
 @media (prefers-color-scheme: dark) {
-  .btn--primary, .brand__mark { color: #11131c; }
+  .btn--primary, .brand__mark, .about-hero__mark, .jump-card { color: #11131c; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -373,11 +440,17 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
         <span class="brand__mark" aria-hidden="true">WQ</span>
         <span class="brand__name">WordQuery</span>
       </div>
-      <span class="badge badge--accent" id="dict-badge">离线词库</span>
+      <div class="app-header__right">
+        <nav class="app-nav" aria-label="主导航">
+          <a class="app-nav__link app-nav__link--active" id="nav-search" href="#/" aria-current="page">查词</a>
+          <a class="app-nav__link" id="nav-about" href="#/about">关于</a>
+        </nav>
+        <span class="badge badge--accent" id="dict-badge">离线词库</span>
+      </div>
     </div>
   </header>
 
-  <main class="page">
+  <main class="page" id="view-search">
     <div class="page__intro">
       <p class="eyebrow">LOOK IT UP</p>
       <h1>查一个词，读懂它的全部。</h1>
@@ -433,6 +506,75 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
       <div class="history-list__state" id="history-empty">还没有搜索记录，查一个单词试试。</div>
       <ul class="history-list" id="history-list" hidden></ul>
     </section>
+  </main>
+
+  <main class="page" id="view-about" hidden>
+    <div class="page__intro">
+      <p class="eyebrow">ABOUT</p>
+      <h1>关于 WordQuery</h1>
+      <p class="page__lead">一个页面，一本词库；打开就能查，断网也能查。</p>
+    </div>
+
+    <section class="panel" aria-label="项目简介">
+      <div class="about-hero">
+        <span class="about-hero__mark" aria-hidden="true">WQ</span>
+        <div>
+          <h2 class="panel__title">WordQuery · 单词查询</h2>
+          <p class="panel__subtitle">离线可用的英语词库查询工具，无需登录，无后端，词库随页面一起交付。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" aria-label="功能要点">
+      <div class="panel__head">
+        <div>
+          <h2 class="panel__title">功能要点</h2>
+          <p class="panel__subtitle">查得到、查得全，也容许拼错</p>
+        </div>
+      </div>
+      <ul class="about-list">
+        <li><strong>30,000 高频词全字段</strong>：音标、中英释义、柯林斯星级、词频与词形变化一次呈现</li>
+        <li><strong>前缀 + 子串 + 拼写容错模糊搜索</strong>：支持精确、前缀、包含与相近拼写，附 20 条候选，可用 ↑ ↓ + 回车选词</li>
+        <li><strong>本地搜索历史</strong>：仅保存在当前浏览器，可随时清空</li>
+        <li><strong>无需登录、无后端</strong>：不收集任何数据，也不依赖任何在线服务</li>
+      </ul>
+    </section>
+
+    <section class="panel" aria-label="技术说明">
+      <div class="panel__head">
+        <div>
+          <h2 class="panel__title">技术说明</h2>
+          <p class="panel__subtitle">单文件、全本地、零网络请求</p>
+        </div>
+      </div>
+      <ul class="about-list">
+        <li><strong>单文件 HTML</strong>：样式、脚本、词库全部内嵌，复制一个文件即可离线使用</li>
+        <li><strong>词库 gzip → base64 内嵌</strong>：打开页面时用 <strong>atob + DecompressionStream</strong> 在本地解码，结果只存在于当前页面内存</li>
+        <li><strong>全程零网络请求</strong>：进入时的进度条反映页面本身的加载、本地解码与索引构建过程</li>
+      </ul>
+    </section>
+
+    <section class="panel" aria-label="相关工具">
+      <div class="panel__head">
+        <div>
+          <h2 class="panel__title">相关工具</h2>
+          <p class="panel__subtitle">从词库查询出发，还有这些小工具</p>
+        </div>
+      </div>
+      <a class="jump-card" href="https://kuskaya1.github.io/score-query/#student" target="_blank" rel="noopener noreferrer">
+        <span class="jump-card__icon" aria-hidden="true">🎓</span>
+        <span class="jump-card__body">
+          <span class="jump-card__title">成绩查询</span>
+          <span class="jump-card__desc">点击前往成绩查询（在新标签页打开）</span>
+        </span>
+        <span class="jump-card__arrow" aria-hidden="true">→</span>
+      </a>
+      <p class="about-note">这是本页唯一的外部链接；WordQuery 自身不发起任何网络请求。</p>
+    </section>
+
+    <div class="about-back">
+      <a class="btn btn--primary" href="#/">← 返回查词</a>
+    </div>
   </main>
 </div>
 
@@ -1007,6 +1149,44 @@ __DICT_PARTS__
   }
 
   init();
+})();
+</script>
+<script>
+/* 轻量 hash 路由：#/ 查词、#/about 关于。只切换视图显隐，不干预词库加载与初始化流程。 */
+(function () {
+  'use strict';
+  var viewSearch = document.getElementById('view-search');
+  var viewAbout = document.getElementById('view-about');
+  var navSearch = document.getElementById('nav-search');
+  var navAbout = document.getElementById('nav-about');
+
+  function isAbout() {
+    var h = window.location.hash || '';
+    return h === '#/about' || h === '#about' || h === '#!/about';
+  }
+
+  function applyRoute(restoreFocus) {
+    var about = isAbout();
+    if (viewSearch) viewSearch.hidden = about;
+    if (viewAbout) viewAbout.hidden = !about;
+    if (navSearch) {
+      navSearch.classList.toggle('app-nav__link--active', !about);
+      if (about) navSearch.removeAttribute('aria-current');
+      else navSearch.setAttribute('aria-current', 'page');
+    }
+    if (navAbout) {
+      navAbout.classList.toggle('app-nav__link--active', about);
+      if (about) navAbout.setAttribute('aria-current', 'page');
+      else navAbout.removeAttribute('aria-current');
+    }
+    if (restoreFocus && !about) {
+      var input = document.getElementById('word-input');
+      if (input && !input.disabled) input.focus();
+    }
+  }
+
+  window.addEventListener('hashchange', function () { applyRoute(true); });
+  applyRoute(false);
 })();
 </script>
 </body>
