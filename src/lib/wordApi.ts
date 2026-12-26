@@ -1,10 +1,12 @@
 /**
- * 静态词库查询：按查询词首字母按需拉取 public/dict/ 下的 gzip 分片，
+ * 静态词库查询：按查询词前两字符按需拉取 public/dict/ 下的 gzip 分片，
  * 解压后常驻内存 LRU + IndexedDB 缓存；完全不依赖 Supabase。
  *
  * 查询语义与旧版 Supabase 实现保持一致：
- *   精确匹配优先（小写），未命中则做大小写不敏感的前缀匹配取首字母序最小者；查不到返回 null。
- * 由于精确匹配与前缀匹配的首字符都与查询词首字符一致，一次只需加载一个分片。
+ *   精确匹配优先（小写），未命中则做大小写不敏感的前缀匹配取升序第一个；查不到返回 null。
+ * 由于精确匹配与前缀匹配的前两字符都与查询词一致，一次只需加载一个分片；
+ * 单字母查询直接读 manifest 中的极小索引，不加载任何分片。
+ * 所有网络请求带 15 秒超时，失败时清理 inflight 以保证可重试。
  */
 
 import type { WordRecord } from './types'
@@ -27,6 +29,8 @@ type DictTuple = [
 interface DictManifest {
   version: string
   shards: Record<string, string>
+  singleLetters?: Record<string, DictTuple>
+  firstWord?: Record<string, DictTuple>
 }
 
 interface ShardIndex {
@@ -36,6 +40,7 @@ interface ShardIndex {
   tuples: DictTuple[]
 }
 
+const FETCH_TIMEOUT_MS = 15_000
 const CACHE_DB = 'wordquery-dict'
 const CACHE_STORE = 'shards'
 const CACHE_VERSION = 1
@@ -45,6 +50,12 @@ const memoryCache = new Map<string, ShardIndex>()
 const inflight = new Map<string, Promise<ShardIndex | null>>()
 let manifestPromise: Promise<DictManifest> | null = null
 
+const isAsciiLower = (ch: string | undefined): boolean => ch !== undefined && ch >= 'a' && ch <= 'z'
+
+function isTimeoutError(error: unknown): boolean {
+  return error instanceof Error && error.name === 'TimeoutError'
+}
+
 function dictUrl(file: string): string {
   const base = import.meta.env.BASE_URL || './'
   return new URL(`${base}dict/${encodeURIComponent(file)}`, document.baseURI).href
@@ -52,22 +63,32 @@ function dictUrl(file: string): string {
 
 function loadManifest(): Promise<DictManifest> {
   if (!manifestPromise) {
-    manifestPromise = fetch(dictUrl('manifest.json'), { cache: 'no-cache' })
-      .then((response) => {
+    manifestPromise = (async () => {
+      // 'default' 复用 HTTP 缓存但会在过期后重新校验，避免旧版本 manifest 被永久钉住。
+      const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS)
+      try {
+        const response = await fetch(dictUrl('manifest.json'), { cache: 'default', signal })
         if (!response.ok) throw new Error(`词库索引加载失败（HTTP ${response.status}）`)
-        return response.json() as Promise<DictManifest>
-      })
-      .catch((error: unknown) => {
-        manifestPromise = null
+        return (await response.json()) as DictManifest
+      } catch (error) {
+        if (isTimeoutError(error)) throw new Error('词库加载超时，请检查网络后重试')
         throw error
-      })
+      }
+    })().catch((error: unknown) => {
+      manifestPromise = null
+      throw error
+    })
   }
   return manifestPromise
 }
 
+/** 与 scripts/build-dict.mjs 的分片键规则一致：前两字符 a-z 用两字母，否则 c1_，首字母非 a-z 用 _other。 */
 export function shardKeyOf(query: string): string {
-  const first = query[0].toLowerCase()
-  return first >= 'a' && first <= 'z' ? first : '_other'
+  const lower = query.trim().toLowerCase()
+  const c1 = lower[0]
+  const c2 = lower[1]
+  if (!isAsciiLower(c1)) return '_other'
+  return isAsciiLower(c2) ? `${c1}${c2}` : `${c1}_`
 }
 
 function openCacheDb(): Promise<IDBDatabase> {
@@ -195,11 +216,18 @@ async function loadShard(shardKey: string): Promise<ShardIndex | null> {
 
     const cacheKey = `${manifest.version}:${file}`
     const bytes = (await readCachedShard(cacheKey)) ?? await (async () => {
-      const response = await fetch(dictUrl(file))
-      if (!response.ok) throw new Error(`词库分片加载失败（HTTP ${response.status}）`)
-      const buffer = await response.arrayBuffer()
-      void writeCachedShard(cacheKey, buffer)
-      return buffer
+      // signal 覆盖 headers 与 body 读取，慢速挂起也不会永久转圈。
+      const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS)
+      try {
+        const response = await fetch(dictUrl(file), { cache: 'force-cache', signal })
+        if (!response.ok) throw new Error(`词库分片加载失败（HTTP ${response.status}）`)
+        const buffer = await response.arrayBuffer()
+        void writeCachedShard(cacheKey, buffer)
+        return buffer
+      } catch (error) {
+        if (isTimeoutError(error)) throw new Error('词库加载超时，请检查网络后重试')
+        throw error
+      }
     })()
 
     return remember(shardKey, buildIndex(await decodeShard(bytes)))
@@ -215,6 +243,15 @@ async function loadShard(shardKey: string): Promise<ShardIndex | null> {
 export async function findWord(rawQuery: string): Promise<WordRecord | null> {
   const query = rawQuery.trim().toLowerCase()
   if (!query) return null
+
+  // 单字母 a-z：仅查 manifest 的极小索引，不加载任何分片。
+  if (query.length === 1 && isAsciiLower(query)) {
+    const manifest = await loadManifest()
+    const exact = manifest.singleLetters?.[query]
+    if (exact) return toWordRecord(exact)
+    const prefix = manifest.firstWord?.[query]
+    return prefix ? toWordRecord(prefix) : null
+  }
 
   const shard = await loadShard(shardKeyOf(query))
   if (!shard) return null

@@ -31,8 +31,10 @@ export const router = createRouter({
 })
 
 router.beforeEach(async (to) => {
-  // 等待会话恢复，避免已登录用户访问 /ai 时被误判未登录。
-  await initAuth()
+  // 仅需要登录的页面或登录页才等待会话恢复；首页等 public 路由零等待 Supabase。
+  if (to.meta.requiresAuth || to.name === 'login') {
+    await initAuth()
+  }
   // 仅 AI 页需要登录；首页查词与搜索历史对所有人开放。
   if (to.meta.requiresAuth && !authState.user) {
     return { name: 'login', query: { redirect: to.fullPath } }

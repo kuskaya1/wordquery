@@ -1,17 +1,21 @@
 #!/usr/bin/env node
 /**
- * build-dict.mjs —— 将 ECDICT 全量 CSV 预处理为按首字母分片的静态词库。
+ * build-dict.mjs —— 将 ECDICT 全量 CSV 预处理为按前两个字符分片的静态词库。
  *
  * 用法：
  *   node scripts/build-dict.mjs [csv 路径]
  *   不传参数时默认读取 C:/Users/吴永辉/Downloads/ecdict.csv
  *
  * 产物写入 public/dict/（Vite build 会原样复制到 dist/dict/）：
- *   manifest.json              分片索引与版本号
+ *   manifest.json              分片索引、单字母/首字母索引与版本号
  *   <shard>.json.gz            gzip 压缩的紧凑元组数组
  *
- * 分片规则：word 首字符小写 a-z 各一片，其余字符（数字/标点/非拉丁）归入 _other。
- * 前端按查询词首字母只取对应分片，配合 DecompressionStream + IndexedDB 缓存。
+ * 分片规则：word 小写后取前两字符 c1、c2；
+ *   c1、c2 均在 a-z → `${c1}${c2}`（如 hood → ho）；
+ *   仅 c1 在 a-z → `${c1}_`（如 a、a1 → a_；'hood 首字符为撇号则归入 _other）；
+ *   其余 → _other。
+ * 前端按查询词前两字符只取对应分片，单字母查询直接从 manifest 索引命中，
+ * 配合 DecompressionStream + IndexedDB 缓存。
  *
  * 元组列顺序（与 supabase/seed/import_words.sql 字段映射一致，丢弃 pos/detail/audio）：
  *   [word, phonetic, meaning, definition_en, collins, oxford, tag, bnc, frq, exchange, id]
@@ -27,7 +31,7 @@ import { fileURLToPath } from 'node:url'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const DEFAULT_CSV = 'C:/Users/吴永辉/Downloads/ecdict.csv'
 const OUT_DIR = path.join(ROOT, 'public', 'dict')
-const VERSION = 'ecdict-tuple-v1'
+const VERSION = 'ecdict-tuple-v2'
 const HEADER = 'word,phonetic,definition,translation,pos,collins,oxford,tag,bnc,frq,exchange,detail,audio'
 
 const csvPath = process.argv[2] ? path.resolve(process.argv[2]) : DEFAULT_CSV
@@ -98,9 +102,13 @@ function* parseRows(text) {
 
 const textToNull = (v) => (v === '' ? null : v.replace(/\\n/g, '\n'))
 const intToNull = (v) => (v === '' ? null : Number(v))
+const isAsciiLower = (ch) => typeof ch === 'string' && ch >= 'a' && ch <= 'z'
 const shardKeyOf = (word) => {
-  const c = word[0].toLowerCase()
-  return c >= 'a' && c <= 'z' ? c : '_other'
+  const lower = word.toLowerCase()
+  const c1 = lower[0]
+  const c2 = lower[1]
+  if (!isAsciiLower(c1)) return '_other'
+  return isAsciiLower(c2) ? `${c1}${c2}` : `${c1}_`
 }
 
 function compareLower(a, b) {
@@ -119,6 +127,8 @@ if (!header || header.join(',') !== HEADER) {
 }
 
 const shards = new Map()
+const singleLetters = {}
+const firstByLetter = new Map()
 let total = 0
 let id = 0
 let badRows = 0
@@ -142,7 +152,7 @@ for (const row of iter) {
   }
   // 元组：[word, phonetic, meaning, definition_en, collins, oxford, tag, bnc, frq, exchange, id]
   // 映射：translation(row[3]) -> meaning，definition(row[2]) -> definition_en
-  bucket.push({
+  const entry = {
     key: word.toLowerCase(),
     tuple: [
       word,
@@ -157,7 +167,24 @@ for (const row of iter) {
       textToNull(row[10]),
       ++id,
     ],
-  })
+  }
+  bucket.push(entry)
+
+  // 单字母查询不从分片读取，直接由 manifest 的极小索引精确命中。
+  if (entry.key.length === 1 && isAsciiLower(entry.key)) {
+    const prev = singleLetters[entry.key]
+    if (!prev || (word === entry.key && prev[0] !== entry.key)) {
+      singleLetters[entry.key] = entry.tuple
+    }
+  }
+  // 单字母前缀查询取该字母开头的字典序最小词（与分片升序排序一致）。
+  const c1 = entry.key[0]
+  if (isAsciiLower(c1)) {
+    const prev = firstByLetter.get(c1)
+    if (!prev || compareLower(entry, { key: prev[0].toLowerCase(), tuple: prev }) < 0) {
+      firstByLetter.set(c1, entry.tuple)
+    }
+  }
   total += 1
 }
 
@@ -184,6 +211,12 @@ for (const [key, bucket] of [...shards.entries()].sort(([a], [b]) => (a < b ? -1
   console.log(`[build-dict] ${file.padEnd(18)} ${String(tuples.length).padStart(7)} 词  ${(gz.length / 1024 / 1024).toFixed(2)} MB`)
 }
 
+const firstWord = {}
+for (const ch of 'abcdefghijklmnopqrstuvwxyz') {
+  const tuple = firstByLetter.get(ch)
+  if (tuple) firstWord[ch] = tuple
+}
+
 const manifest = {
   version: VERSION,
   format: 'tuple-v1',
@@ -191,11 +224,17 @@ const manifest = {
   fields: ['word', 'phonetic', 'meaning', 'definition_en', 'collins', 'oxford', 'tag', 'bnc', 'frq', 'exchange', 'id'],
   total,
   shards: manifestShards,
+  singleLetters,
+  firstWord,
 }
 fs.writeFileSync(path.join(OUT_DIR, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
 
+const largest = Object.values(manifestShards)
+  .map((file) => ({ file, bytes: fs.statSync(path.join(OUT_DIR, file)).size }))
+  .sort((a, b) => b.bytes - a.bytes)[0]
 console.log(
   `[build-dict] 完成：${total} 词，${Object.keys(manifestShards).length} 个分片，` +
   `JSON ${(totalRaw / 1024 / 1024).toFixed(2)} MB → gzip ${(totalGz / 1024 / 1024).toFixed(2)} MB` +
+  `，最大单片 ${largest.file} ${(largest.bytes / 1024).toFixed(1)} KB` +
   `（产物目录 ${OUT_DIR}）`,
 )
