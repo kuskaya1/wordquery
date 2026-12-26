@@ -1,4 +1,4 @@
-import { computed, reactive, readonly } from 'vue'
+import { reactive, readonly } from 'vue'
 import { friendlyMessage } from '@/lib/errors'
 import { newId } from '@/lib/id'
 import { currentUserId } from '@/lib/session'
@@ -45,12 +45,22 @@ export function setUnlockStatus(status: UnlockStatus): void {
   state.loaded = true
 }
 
-// ---- 连点 WQ 图标计数：串行队列保证幂等事件逐个落库，乐观进度即时反馈 ----
+/** 退出登录时清空本地解锁状态，避免残留到下一个账号。 */
+export function resetUnlockState(): void {
+  clickQueue.length = 0
+  state.status = { click_count: 0, unlocked: false }
+  state.loaded = false
+  state.error = ''
+  state.loading = false
+}
+
+export function clearUnlockError(): void {
+  state.error = ''
+}
+
+// ---- 连点 WQ 图标：串行队列保证幂等事件逐个落库；进度数字不对外暴露 ----
 const clickQueue: string[] = []
 let flushing = false
-
-/** 乐观进度 = 服务端权威计数 + 排队中/发送中的点击数。 */
-export const pendingClicks = computed(() => state.status.click_count + clickQueue.length)
 
 async function flushQueue(): Promise<void> {
   if (flushing) return
@@ -65,19 +75,18 @@ async function flushQueue(): Promise<void> {
       clickQueue.shift()
     } catch (error) {
       clickQueue.shift()
-      state.error = friendlyMessage(error, '记录失败，请重试')
+      state.error = friendlyMessage(error, '记录失败，请稍后重试')
       break
     }
   }
   flushing = false
 }
 
-/** 每次点击生成一个独立 event_id 入队；返回当前乐观进度。已解锁时返回 -1。 */
-export function presentClick(): number {
-  if (state.status.unlocked) return -1
+/** 每次点击生成一个独立 event_id 入队；服务端 10 次解锁闸门不变，前端不显示任何次数。 */
+export function presentClick(): void {
+  if (state.status.unlocked) return
   clickQueue.push(newId())
   void flushQueue()
-  return pendingClicks.value
 }
 
 /** 当前是否已解锁（权威状态）。 */

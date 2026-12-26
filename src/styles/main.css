@@ -87,10 +87,6 @@ a { color: inherit; text-decoration: none; }
 }
 .brand { display: inline-flex; align-items: center; gap: 10px; }
 .brand--button { padding: 0; background: none; border: 0; cursor: pointer; color: inherit; font: inherit; }
-.brand__counter {
-  margin-left: 2px; padding: 2px 8px; border-radius: 999px;
-  background: var(--primary); color: #fff; font-size: 12px; font-weight: 700;
-}
 .brand__mark {
   display: inline-grid; place-items: center;
   width: 36px; height: 36px; border-radius: 11px;
@@ -113,7 +109,6 @@ a { color: inherit; text-decoration: none; }
 }
 .nav-tab:hover { color: var(--text); }
 .nav-tab--active { color: var(--primary); border-bottom-color: var(--primary); }
-.nav-tab__lock { font-size: 12px; }
 
 /* ============ Page & panels ============ */
 .page { max-width: 960px; margin: 0 auto; padding: 40px 20px 72px; }
@@ -238,32 +233,6 @@ a { color: inherit; text-decoration: none; }
 }
 .icon-btn:hover { background: var(--danger-soft); color: var(--danger); }
 
-/* ============ Unlock ============ */
-.unlock-panel { padding: 32px; }
-.unlock-panel__intro { display: flex; gap: 18px; align-items: flex-start; margin-bottom: 28px; }
-.unlock-panel__intro h2 { font-size: 22px; margin-bottom: 8px; }
-.unlock-panel__intro p { color: var(--muted); font-size: 14px; }
-.unlock-panel__glyph {
-  width: 54px; height: 54px; flex: none; display: grid; place-items: center;
-  border-radius: 16px; background: var(--accent-soft); font-size: 26px;
-}
-.progress { margin: 24px 0; }
-.progress__head { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 8px; }
-.progress__head strong { color: var(--primary); font-variant-numeric: tabular-nums; }
-.progress__track { height: 9px; border-radius: 999px; background: var(--bg-soft); overflow: hidden; }
-.progress__fill {
-  height: 100%; border-radius: inherit;
-  background: linear-gradient(90deg, var(--primary), var(--accent));
-  transition: width .35s ease;
-}
-.unlock-panel__note { color: var(--muted); font-size: 12px; margin-top: 10px; text-align: center; }
-.celebrate {
-  margin-bottom: 20px; padding: 14px 18px; border-radius: var(--radius);
-  background: linear-gradient(90deg, var(--primary-soft), var(--accent-soft));
-  color: var(--primary); font-weight: 700; animation: pop .5s ease;
-}
-@keyframes pop { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: scale(1); } }
-
 /* ============ Chat ============ */
 .chat-form__input { resize: vertical; min-height: 96px; line-height: 1.6; }
 .chat-form__foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 10px; }
@@ -367,7 +336,6 @@ a { color: inherit; text-decoration: none; }
   .history-panel__actions .btn { flex: 1; padding: 0 8px; }
   .history-item { flex-wrap: wrap; }
   .history-item__time { font-size: 11px; }
-  .unlock-panel { padding: 22px 18px; }
   .login-card { padding: 28px 22px; }
   .toast-host { right: 12px; bottom: 12px; left: 12px; max-width: none; }
 }

@@ -78,7 +78,10 @@ onUnmounted(() => {
         <span class="brand__name">WordQuery</span>
       </div>
       <h1 class="login-card__title">欢迎回来</h1>
-      <p class="login-card__subtitle">登录后即可查词、同步记录、解锁 AI 功能。</p>
+      <p class="login-card__subtitle">仅在使用 AI 问答与云端同步时需要登录，查词无需登录。</p>
+      <p v-if="route.query.hint === 'ai'" class="login-form__hint" role="status">
+        请先登录，登录后即可继续解锁并使用 AI 功能。
+      </p>
 
       <form class="login-form" novalidate @submit.prevent="login">
         <label class="field-label" for="login-email">邮箱地址</label>

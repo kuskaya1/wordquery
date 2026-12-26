@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { friendlyMessage } from '@/lib/errors'
 import { downloadHistory, uploadHistory } from '@/lib/historyApi'
-import { currentUserId } from '@/lib/session'
+import { currentUserId, isLoggedIn } from '@/lib/session'
 import { pushToast } from '@/lib/toast'
 import { getAllRecords, markAllDeleted, markDeleted, markSynced, mergeCloudRows } from '@/lib/db'
 import type { LocalSearchRecord } from '@/lib/types'
@@ -98,15 +98,17 @@ defineExpose({ refresh })
     <div class="panel__head">
       <div>
         <h2 class="panel__title">搜索记录</h2>
-        <p class="panel__subtitle">本地草稿 · 支持云端双向同步</p>
+        <p class="panel__subtitle">{{ isLoggedIn ? '本地草稿 · 支持云端双向同步' : '本地草稿 · 无需登录，登录后可同步云端' }}</p>
       </div>
       <div class="history-panel__actions">
-        <button class="btn btn--secondary btn--sm" type="button" :disabled="syncing" @click="handleUpload">
-          {{ syncing ? '同步中…' : '⬆ 上传到云端' }}
-        </button>
-        <button class="btn btn--secondary btn--sm" type="button" :disabled="syncing" @click="handleDownload">
-          {{ syncing ? '同步中…' : '⬇ 从云端下载' }}
-        </button>
+        <template v-if="isLoggedIn">
+          <button class="btn btn--secondary btn--sm" type="button" :disabled="syncing" @click="handleUpload">
+            {{ syncing ? '同步中…' : '⬆ 上传到云端' }}
+          </button>
+          <button class="btn btn--secondary btn--sm" type="button" :disabled="syncing" @click="handleDownload">
+            {{ syncing ? '同步中…' : '⬇ 从云端下载' }}
+          </button>
+        </template>
         <button class="btn btn--ghost btn--sm" type="button" :disabled="syncing || records.length === 0" @click="handleClear">
           清空
         </button>
@@ -123,7 +125,7 @@ defineExpose({ refresh })
           {{ record.word }}
         </button>
         <span class="history-item__time">{{ formatTime(record.queried_at) }}</span>
-        <span v-if="!record.synced" class="history-item__dot" title="尚未上传云端" aria-label="未同步"></span>
+        <span v-if="isLoggedIn && !record.synced" class="history-item__dot" title="尚未上传云端" aria-label="未同步"></span>
         <button class="icon-btn" type="button" :aria-label="`删除 ${record.word} 的记录`" @click="handleDelete(record)">×</button>
       </li>
     </ul>

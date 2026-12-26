@@ -1,15 +1,15 @@
 # 单词查询（WordQuery）
 
-一个纯静态的英汉单词查询网页：前端为 Vue 3 + Vite + TypeScript，登录、词库与数据同步由 Supabase 提供，AI 问答由 Supabase Edge Function 代理，最终通过 GitHub Actions 部署到 GitHub Pages。
+一个纯静态的英汉单词查询网页：前端为 Vue 3 + Vite + TypeScript，词库以 gzip 分片形式随仓库静态托管、查词完全不依赖后端；仅 AI 问答、登录与云端同步使用 Supabase，AI 问答由 Supabase Edge Function 代理，最终通过 GitHub Actions 部署到 GitHub Pages。
 
 前端只持有公开的 Supabase anon / publishable key，所有用户数据通过行级安全策略（RLS）隔离；任何密钥都不进入浏览器产物。
 
 ## 功能清单
 
-- **登录**：Supabase Auth，邮箱验证码（OTP）为主，Google OAuth 为辅；会话由 `@supabase/supabase-js` 托管。
-- **查词**：从 Supabase `words` 表（ECDICT 词库，约 77 万条）查询单词释义、音标、例句等。
-- **搜索记录同步**：查询记录写入本地 IndexedDB 作为草稿，支持手动批量上传 / 下载云端；采用客户端 UUID 主键 + `updated_at` 的 LWW 增量合并，失败指数退避重试，幂等去重。
-- **AI 解锁闸门**：AI 页需点击「我的呈现」累计 10 次解锁；计数由服务端 RPC `register_present_click` 按 `event_id` 去重后原子累加，前端计数不可信。解锁后不再设置产品级调用次数 / 限流，仅保留超时、token 上限与上游 spend cap 等工程兜底。
+- **登录**：仅在使用 AI 问答与云端同步时需要；Supabase Auth 邮箱密码（支持 Google OAuth 时按配置显示），会话由 `@supabase/supabase-js` 托管。首页查词与搜索历史无需登录。
+- **查词**：从仓库内 `public/dict/` 的 ECDICT 静态分片（约 77 万条，按首字母分 27 片 gzip 压缩）按需加载，精确匹配优先、其次前缀匹配；内存 LRU + IndexedDB 缓存，完全不调用 Supabase。
+- **搜索记录**：未登录时写入本地 IndexedDB 草稿；登录后支持手动批量上传 / 下载云端，采用客户端 UUID 主键 + `updated_at` 的 LWW 增量合并，幂等去重。
+- **AI 解锁闸门**：服务端仍要求累计 10 次「我的呈现」解锁，计数由 RPC `register_present_click` 按 `event_id` 去重后原子累加，前端不显示任何次数或进度数字。解锁后不再设置产品级调用次数 / 限流，仅保留超时、token 上限与上游 spend cap 等工程兜底。
 - **AI 问答**：登录且解锁后调用 Edge Function `ai-chat`，服务端校验用户 JWT 与解锁状态，读取最近若干轮对话拼接上下文后转发大模型；对话历史以游标分页方式加载。
 
 ## 技术栈
@@ -18,7 +18,7 @@
 | --- | --- |
 | 前端 | Vue 3 + Vite + TypeScript + vue-router（hash 模式） |
 | 后端即服务 | Supabase（Postgres / Auth / RLS / RPC / Edge Functions） |
-| 词库 | ECDICT `ecdict.csv`，经 `psql \copy` 导入 Postgres |
+| 词库 | ECDICT `ecdict.csv`，由 `scripts/build-dict.mjs` 预处理为 `public/dict/` 静态 gzip 分片 |
 | 部署 | GitHub Actions → GitHub Pages（静态托管，无服务端） |
 
 > 采用 hash 路由，刷新子路径不会在 GitHub Pages 上产生 404；构建使用相对资源路径（`--base=./`），兼容 `https://<用户名>.github.io/<仓库名>/` 子路径访问。
@@ -35,7 +35,10 @@
 ├── index.html                      # Vite 入口
 ├── package.json / package-lock.json
 ├── vite.config.ts / tsconfig*.json
-├── src/                            # Vue 3 前端源码（路由、页面、组件、Supabase 客户端等）
+├── scripts/
+│   └── build-dict.mjs              # ECDICT CSV → public/dict/ 分片静态词库转换脚本
+├── public/dict/                    # 27 个 gzip 分片 + manifest.json（Vite 原样复制到 dist/）
+├── src/                            # Vue 3 前端源码（路由、页面、组件、静态词库与 Supabase 客户端等）
 ├── supabase/
 │   ├── migrations/
 │   │   └── 0001_init.sql           # 表结构 + RLS + RPC 函数
@@ -106,22 +109,24 @@
 
 4. 在 **Authentication → URL Configuration** 中把站点地址与重定向地址配置为本地开发地址及线上 GitHub Pages 地址。
 
-## 词库导入
+## 词库静态分片生成
 
-词库来自 ECDICT 的 `ecdict.csv`（约 63MB、770,611 条），**不能**通过 Dashboard 上传，需使用 PostgreSQL 直连 + `psql \copy`。
+前端查词**不读 Supabase `words` 表**，而是读取仓库内 `public/dict/` 的静态分片。数据源为 ECDICT `ecdict.csv`（约 63MB、770,611 条）。
 
-完整、可执行的步骤见 **`supabase/seed/README.md`**，概要如下：
+更新词库只需重跑转换脚本（默认读取 `C:/Users/吴永辉/Downloads/ecdict.csv`，也可传入自定义路径）：
 
-> 执行顺序：先在 SQL Editor 跑 `supabase/migrations/0001_init.sql` 建表，再做词库导入。
-> 导入脚本 `supabase/seed/import_words.sql` 含 `\copy` 客户端元命令，**必须用 psql 命令行执行**，Dashboard SQL Editor 不支持。
+```bash
+node scripts/build-dict.mjs [csv 路径]
+```
 
-1. 取得 Supabase 项目的 **direct 连接串**（`postgresql://...@db.<ref>.supabase.co:5432/postgres`，注意不是 6543 的 pooler 地址）。
-2. 用 `\copy` 将 CSV 载入 staging 表（13 个文本列，必须走 CSV 解析，字段内含字面 `\n` 与被引号包裹的逗号）。
-3. 校验 staging 行数 `= 770,611`。
-4. 用 `INSERT ... SELECT` 转换并写入正式 `words` 表（空串转 NULL、字面 `\n` 转真实换行）。
-5. 建立 `lower(word)` 唯一索引，DROP staging 并 `VACUUM`。
+脚本会重建 `public/dict/`：
 
-> 稳态占用约 115–140MB，导入时 staging 峰值约 200–230MB，Supabase 免费层 500MB 可用。
+- 按 `word` 首字符小写 a–z 分成 26 片，标点/数字/非拉丁首字母归入 `_other`，共 27 片；每片为 gzip 压缩的紧凑 JSON 元组数组（`<key>.json.gz`），另产出 `manifest.json` 记录版本与分片映射。
+- 字段映射与 `supabase/seed/import_words.sql` 一致：`translation -> meaning`、`definition -> definition_en`，丢弃 `pos/detail/audio`，字面 `\n` 还原为真实换行，空串转 `null`，`id` 为 CSV 行序号、`created_at` 为 `null`。
+- 当前全量产物约 24.7MB（单分片最大约 2.5MB），`npm run build` 后原样进入 `dist/dict/`。
+- 前端 `src/lib/wordApi.ts` 按查询词首字母只取对应分片，经 `DecompressionStream('gzip')` 解压，先查精确匹配 Map、再对有序小写词数组二分做前缀匹配；分片压缩字节缓存在 IndexedDB（按 manifest 版本号失效），解析结果在内存中保留最近 4 片。
+
+> Supabase 的 `words` 表与 `supabase/seed/import_words.sql` 仅作为历史服务端数据保留，前端查词路径已完全不依赖它。
 
 ## Edge Function 部署
 
@@ -180,7 +185,8 @@ AI 问答由 Edge Function `ai-chat` 提供，完整说明见 **`supabase/functi
 ## 已知边界
 
 - **无服务端**：GitHub Pages 仅托管静态文件，所有后端能力依赖 Supabase；浏览器端无 Node 运行时。
-- **免费层额度**：Supabase 免费层数据库约 500MB（词库占用见上），Edge Function 调用与 Auth 活跃用户有月度上限，超量需升级套餐；免费层无 SLA 与自动备份承诺，请以官网当前说明为准。
+- **浏览器解压**：静态词库需要 `DecompressionStream('gzip')`（Chrome/Edge 80+、Firefox 113+、Safari 16.4+）；更旧的浏览器会提示升级。首次查询某个首字母需下载约 0.1–2.5MB 分片，之后命中 IndexedDB 缓存。
+- **免费层额度**：Supabase 免费层数据库约 500MB，Edge Function 调用与 Auth 活跃用户有月度上限，超量需升级套餐；免费层无 SLA 与自动备份承诺，请以官网当前说明为准。
 - **国内访问**：Supabase 与 GitHub Pages 在国内访问速度不稳定，可能较慢或受限。
 - **费用风险**：解锁后无产品级调用限制，AI 费用主要靠上游 spend cap 与工程兜底控制，仍需监控异常流量。
 - **ECDICT 授权与署名**：ECDICT 数据采用 **MIT License**（Copyright © 2017 Lin Wei / skywind3000），使用与再分发须保留原版权与许可声明；部分衍生文件（如 `lemma.en.txt`）可能附带「仅供研究/教育」等额外限制，请按上游仓库条款核实后再使用，并在项目中给出署名。

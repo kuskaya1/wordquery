@@ -13,7 +13,7 @@ const routes: RouteRecordRaw[] = [
     path: '/',
     name: 'query',
     component: () => import('@/views/QueryView.vue'),
-    meta: { requiresAuth: true },
+    meta: { public: true },
   },
   {
     path: '/ai',
@@ -31,13 +31,15 @@ export const router = createRouter({
 })
 
 router.beforeEach(async (to) => {
-  // getSession() 返回前保持 loading，避免刷新时闪现登录页。
+  // 等待会话恢复，避免已登录用户访问 /ai 时被误判未登录。
   await initAuth()
+  // 仅 AI 页需要登录；首页查词与搜索历史对所有人开放。
   if (to.meta.requiresAuth && !authState.user) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
   if (to.name === 'login' && authState.user) {
-    return { path: '/' }
+    const target = typeof to.query.redirect === 'string' ? to.query.redirect : '/'
+    return target.startsWith('/') && !target.startsWith('//') ? target : '/'
   }
   return true
 })
