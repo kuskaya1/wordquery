@@ -9,7 +9,10 @@
  *
  * 产物：项目根目录 index.html
  *   - <style> 内联全部 CSS
- *   - <script id="dict-b64" type="text/plain"> 内联 gzip(level 9) → base64 词库
+ *   - <script type="text/plain" class="dict-part"> × N：gzip(level 9) → base64 词库的等长字符切片
+ *     （按字符切片、运行时顺序拼接回完整 base64，不破坏 base64 语义），
+ *     每片后紧跟一个 <script> 调用 window.__dictProgress(i,N,'loading')；
+ *     浏览器对 text/html 边下载边解析，因此进度等同真实下载进度。
  *   - <script> 内联全部应用 JS（atob → Uint8Array → DecompressionStream 解码 +
  *     精确/前缀/子串/拼写容错搜索 + 本地历史）
  *   - 无 <script src> / <link rel="stylesheet"> / fetch / 外链资源
@@ -33,7 +36,8 @@ const DEFAULT_CSV = 'C:/Users/吴永辉/Downloads/ecdict.csv'
 const TEMPLATE = path.join(ROOT, 'scripts', 'standalone-template.html')
 const OUT = path.join(ROOT, 'index.html')
 const HEADER = 'word,phonetic,definition,translation,pos,collins,oxford,tag,bnc,frq,exchange,detail,audio'
-const PLACEHOLDER = '__DICT_B64__'
+const PLACEHOLDER = '__DICT_PARTS__'
+const PART_COUNT = 100
 const DEFAULT_LIMIT = 30000
 const MISSING_RANK = 60000
 
@@ -188,17 +192,41 @@ const dictJson = JSON.stringify(selected)
 const dictGzip = zlib.gzipSync(Buffer.from(dictJson, 'utf8'), { level: 9 })
 const dictB64 = dictGzip.toString('base64')
 
+// 把完整 base64 串按字符等长切片：拼接后仍是同一个 base64 串，语义不变。
+// base64 字符集为 A-Za-z0-9+/=，不含 '<' 或 '&'，放在 script 数据块中绝无 </script> 风险。
+const partSize = Math.ceil(dictB64.length / PART_COUNT)
+const parts = []
+for (let off = 0; off < dictB64.length; off += partSize) {
+  parts.push(dictB64.slice(off, off + partSize))
+}
+const N = parts.length
+const lines = [
+  `<script>window.__dictPartChars=${partSize};window.__dictProgress(0,${N},"loading")</script>`,
+]
+for (let i = 0; i < N; i++) {
+  lines.push(`<script type="text/plain" class="dict-part">${parts[i]}</script>`)
+  lines.push(`<script>window.__dictProgress(${i + 1},${N},"loading")</script>`)
+}
+const partsHtml = lines.join('\n')
+
 const template = fs.readFileSync(TEMPLATE, 'utf8')
 if (!template.includes(PLACEHOLDER)) throw new Error(`模板缺少占位符 ${PLACEHOLDER}`)
-const html = template.replace(PLACEHOLDER, () => dictB64)
+if (/__DICT_B64__/.test(template)) throw new Error('模板仍使用旧的 __DICT_B64__ 占位符')
+const html = template.replace(PLACEHOLDER, () => partsHtml)
 fs.writeFileSync(OUT, html, 'utf8')
 
 const htmlBytes = Buffer.byteLength(html, 'utf8')
 const jsonBytes = Buffer.byteLength(dictJson, 'utf8')
 const htmlGzipBytes = zlib.gzipSync(Buffer.from(html, 'utf8'), { level: 9 }).length
+const avgPart = Math.round(parts.reduce((s, p) => s + p.length, 0) / N)
 console.log(
   `[build-standalone] 完成：入选 ${selected.length} 词，` +
   `词库 JSON ${(jsonBytes / 1048576).toFixed(2)} MB → gzip ${(dictGzip.length / 1048576).toFixed(2)} MB → base64 ${(dictB64.length / 1048576).toFixed(2)} MB，` +
   `index.html ${(htmlBytes / 1048576).toFixed(2)} MB` +
   `（服务端 gzip 约 ${(htmlGzipBytes / 1048576).toFixed(2)} MB）`,
+)
+console.log(
+  `[build-standalone] 数据分片：${N} 片，每片 ${partSize} 字符（平均 ${avgPart} 字符 ≈ ${(avgPart / 1024).toFixed(1)} KB），` +
+  `首片 ${parts[0].length} / 末片 ${parts[N - 1].length} 字符；` +
+  `最终 index.html ${htmlBytes.toLocaleString('en-US')} B`,
 )
