@@ -29,28 +29,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: npm
-          cache-dependency-path: package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      # 注意：VITE_ 前缀变量会在构建时被内联进静态产物，属于公开信息。
-      # 值来自仓库 Variables（Settings → Secrets and variables → Actions → Variables），
-      # 严禁把 service_role key / LLM API Key 配到这里。
-      # --base=./ 使用相对资源路径，保证在 https://<user>.github.io/<repo>/ 子路径下也能正确加载。
-      - name: Build
-        run: npm run build -- --base=./
-        env:
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://szbttcabjvficlibwebt.supabase.co' }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || 'sb_publishable_1SsXrw7m1hcGATOc5dkVUg_tSeUNDWG' }}
-          # 可选：值为 'true' 时显示 Google OAuth 按钮。
-          # 仓库未配置该 Variable 时为空字符串，按钮默认隐藏，不影响构建与邮箱 OTP 登录。
-          VITE_SUPABASE_GOOGLE_ENABLED: ${{ vars.VITE_SUPABASE_GOOGLE_ENABLED }}
+      # 单文件应用完全自包含（CSS/JS/词库全部内联），无需 Node 构建步骤。
+      # 仅把根目录 index.html 复制到干净输出目录，确保线上没有 assets/ 或 dict/ 残留。
+      - name: Prepare site
+        run: |
+          mkdir -p site
+          cp index.html site/index.html
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
@@ -58,7 +42,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: site
 
   deploy:
     name: Deploy

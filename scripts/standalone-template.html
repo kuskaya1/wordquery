@@ -1,0 +1,805 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#4f46e5">
+<link rel="icon" href="data:,">
+<meta name="description" content="WordQuery — 完全离线的高频英语单词查询工具，支持前缀、子串与拼写容错搜索。">
+<title>WordQuery · 单词查询</title>
+<style>
+/* ============ Design tokens ============ */
+:root {
+  color-scheme: light;
+  --bg: #f5f6fb;
+  --bg-soft: #eef0f9;
+  --surface: #ffffff;
+  --text: #1c2133;
+  --muted: #6b7280;
+  --border: #e5e8f0;
+  --primary: #4f46e5;
+  --primary-dark: #4338ca;
+  --primary-soft: #eef0ff;
+  --accent: #7c3aed;
+  --accent-soft: #f3eaff;
+  --danger: #dc2626;
+  --danger-soft: #fef2f2;
+  --success: #059669;
+  --radius: 16px;
+  --radius-sm: 10px;
+  --shadow: 0 10px 34px rgba(31, 41, 80, 0.07);
+  --ring: 0 0 0 3px rgba(79, 70, 229, 0.2);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #11131c;
+    --bg-soft: #191c28;
+    --surface: #1b1e2b;
+    --text: #e9ebf5;
+    --muted: #9ca3b8;
+    --border: #2e3243;
+    --primary: #8b86ff;
+    --primary-dark: #a29dff;
+    --primary-soft: #262544;
+    --accent: #b08cff;
+    --accent-soft: #302348;
+    --danger: #f87171;
+    --danger-soft: #3a2025;
+    --success: #34d399;
+    --shadow: 0 10px 34px rgba(0, 0, 0, 0.28);
+    --ring: 0 0 0 3px rgba(139, 134, 255, 0.3);
+  }
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; padding: 0; }
+body {
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 15px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, p { margin: 0; }
+button, input { font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: 0.58; }
+:focus-visible { outline: none; box-shadow: var(--ring); border-radius: 8px; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+/* ============ Shell ============ */
+.app-shell { min-height: 100vh; display: flex; flex-direction: column; }
+.app-header { background: var(--surface); border-bottom: 1px solid var(--border); }
+.app-header__inner {
+  max-width: 960px; margin: 0 auto; padding: 14px 20px;
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+}
+.brand { display: inline-flex; align-items: center; gap: 10px; }
+.brand__mark {
+  display: inline-grid; place-items: center;
+  width: 36px; height: 36px; border-radius: 11px;
+  background: linear-gradient(135deg, var(--primary), var(--accent));
+  color: #fff; font-weight: 800; font-size: 13px; letter-spacing: -0.5px;
+}
+.brand__name { font-size: 18px; font-weight: 750; letter-spacing: -0.4px; }
+.badge {
+  display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px;
+  background: var(--bg-soft); color: var(--muted); font-size: 12px; font-weight: 600;
+}
+.badge--accent { background: var(--accent-soft); color: var(--accent); }
+
+/* ============ Page & panels ============ */
+.page { flex: 1; width: 100%; max-width: 960px; margin: 0 auto; padding: 40px 20px 72px; }
+.page__intro { margin-bottom: 28px; }
+.eyebrow {
+  color: var(--primary); font-size: 12px; font-weight: 800;
+  letter-spacing: 2.4px; text-transform: uppercase; margin-bottom: 8px;
+}
+.page__intro h1 { font-size: clamp(26px, 4vw, 38px); line-height: 1.25; letter-spacing: -1px; }
+.page__lead { color: var(--muted); margin-top: 10px; }
+.panel, .result-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow);
+  padding: 24px; margin-bottom: 20px;
+}
+.panel__head {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 16px; flex-wrap: wrap; margin-bottom: 18px;
+}
+.panel__title { font-size: 18px; font-weight: 700; }
+.panel__subtitle { color: var(--muted); font-size: 13px; margin-top: 2px; }
+
+/* ============ Buttons & fields ============ */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 44px; padding: 0 20px; border-radius: var(--radius-sm);
+  border: 1px solid transparent; font-weight: 650; font-size: 14px;
+  transition: transform .15s, background .15s, box-shadow .15s;
+}
+.btn:not(:disabled):active { transform: translateY(1px); }
+.btn--primary { background: var(--primary); color: #fff; }
+.btn--primary:not(:disabled):hover { background: var(--primary-dark); box-shadow: 0 6px 18px rgba(79, 70, 229, .25); }
+.btn--secondary { background: var(--bg-soft); color: var(--text); border-color: var(--border); }
+.btn--secondary:not(:disabled):hover { border-color: var(--primary); color: var(--primary); }
+.btn--ghost { background: transparent; color: var(--muted); }
+.btn--ghost:not(:disabled):hover { background: var(--bg-soft); color: var(--text); }
+.btn--sm { min-height: 44px; padding: 0 14px; font-size: 13px; }
+.field-error { color: var(--danger); font-size: 13px; margin-top: 8px; }
+.link-btn {
+  background: none; border: 0; padding: 4px; color: var(--primary);
+  font-size: 13px; font-weight: 600; text-decoration: underline;
+}
+
+/* ============ Search ============ */
+.search-box { margin-bottom: 20px; }
+.search-box__row {
+  display: flex; align-items: center; gap: 8px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 8px 8px 8px 18px; box-shadow: var(--shadow);
+}
+.search-box__row--error { border-color: var(--danger); }
+.search-box__icon { font-size: 18px; }
+.search-box__input {
+  flex: 1; min-width: 0; border: 0; background: transparent;
+  color: var(--text); padding: 10px 4px; font-size: 16px;
+}
+.search-box__input:focus { outline: none; }
+.search-box__input::-webkit-search-cancel-button { cursor: pointer; }
+
+/* ============ Candidates ============ */
+.candidates-panel { padding: 20px 24px; }
+.candidate-list { display: flex; flex-direction: column; gap: 4px; }
+.candidate-item {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  min-height: 56px; padding: 8px 12px; text-align: left;
+  background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm);
+  color: var(--text); transition: background .12s, border-color .12s;
+}
+.candidate-item:hover, .candidate-item--active {
+  background: var(--primary-soft); border-color: var(--primary);
+}
+.candidate-item__word { font-size: 16px; font-weight: 700; color: var(--primary); flex: none; }
+.candidate-item__phonetic { color: var(--muted); font-size: 13px; flex: none; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.candidate-item__meaning {
+  flex: 1; min-width: 0; color: var(--muted); font-size: 13px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.candidate-item__kind { flex: none; font-size: 11px; color: var(--accent); background: var(--accent-soft); padding: 2px 8px; border-radius: 999px; }
+
+/* ============ Result ============ */
+.state-panel { text-align: center; padding: 44px 20px; }
+.state-panel h2 { font-size: 18px; margin-bottom: 6px; }
+.state-panel p { color: var(--muted); font-size: 14px; }
+.state-panel__emoji { font-size: 34px; margin-bottom: 10px; }
+.state-panel--error h2 { color: var(--danger); }
+.state-panel .btn { margin-top: 16px; }
+.word-detail__head {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  gap: 16px; flex-wrap: wrap; padding-bottom: 18px; border-bottom: 1px solid var(--border);
+}
+.word-detail__word { font-size: 32px; letter-spacing: -1px; line-height: 1.2; }
+.word-detail__phonetic { color: var(--primary); font-size: 15px; margin-top: 2px; }
+.word-detail__badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.word-detail__section { margin-top: 20px; }
+.word-detail__section h3 {
+  font-size: 12px; letter-spacing: 1.2px; text-transform: uppercase;
+  color: var(--muted); margin-bottom: 6px;
+}
+.word-detail__meaning, .word-detail__definition, .word-detail__exchange {
+  white-space: pre-line; line-height: 1.8;
+}
+.word-detail__meaning { font-size: 16px; font-weight: 550; }
+
+/* ============ History ============ */
+.history-panel__actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.history-list { list-style: none; margin: 0; padding: 0; }
+.history-list__state { color: var(--muted); font-size: 14px; padding: 24px 0; text-align: center; }
+.history-item {
+  display: flex; align-items: center; gap: 12px;
+  min-height: 48px; padding: 6px 0; border-top: 1px solid var(--border);
+}
+.history-item__word {
+  flex: 1; text-align: left; min-width: 0; background: none; border: 0;
+  padding: 8px 0; color: var(--primary); font-weight: 650;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.history-item__word:hover { text-decoration: underline; }
+.history-item__time { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.icon-btn {
+  width: 44px; height: 44px; flex: none; border: 0; border-radius: 8px;
+  background: transparent; color: var(--muted); font-size: 20px; line-height: 1;
+}
+.icon-btn:hover { background: var(--danger-soft); color: var(--danger); }
+
+/* ============ Responsive & preferences ============ */
+@media (max-width: 720px) {
+  .page { padding: 28px 14px 56px; }
+  .panel, .result-card { padding: 18px; border-radius: 14px; }
+  .app-header__inner { padding: 12px 14px; }
+  .candidates-panel { padding: 16px; }
+  .candidate-item { gap: 8px; padding: 8px; flex-wrap: wrap; }
+  .candidate-item__meaning { flex-basis: 100%; }
+  .candidate-item__phonetic { max-width: 120px; }
+  .search-box__row { padding-left: 12px; }
+  .word-detail__word { font-size: 27px; }
+  .history-panel__actions { width: 100%; }
+  .history-panel__actions .btn { flex: 1; padding: 0 8px; }
+  .history-item { flex-wrap: wrap; }
+  .history-item__time { font-size: 11px; }
+}
+@media (prefers-color-scheme: dark) {
+  .btn--primary, .brand__mark { color: #11131c; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <header class="app-header">
+    <div class="app-header__inner">
+      <div class="brand">
+        <span class="brand__mark" aria-hidden="true">WQ</span>
+        <span class="brand__name">WordQuery</span>
+      </div>
+      <span class="badge badge--accent" id="dict-badge">离线词库</span>
+    </div>
+  </header>
+
+  <main class="page">
+    <div class="page__intro">
+      <p class="eyebrow">LOOK IT UP</p>
+      <h1>查一个词，读懂它的全部。</h1>
+      <p class="page__lead">释义、发音、词频与词形变化，一次呈现；词库已内置，无需联网，也支持模糊拼写查找。</p>
+    </div>
+
+    <form class="search-box" id="search-form" novalidate>
+      <label class="sr-only" for="word-input">输入单词</label>
+      <div class="search-box__row" id="search-row">
+        <span class="search-box__icon" aria-hidden="true">🔍</span>
+        <input
+          id="word-input"
+          class="search-box__input"
+          type="search"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          placeholder="输入英文单词，例如 serendipity"
+          aria-autocomplete="list"
+          aria-controls="candidate-list"
+          aria-expanded="false"
+          aria-describedby="word-input-error"
+          autofocus
+        />
+        <button class="btn btn--primary" type="submit">查询</button>
+      </div>
+      <p id="word-input-error" class="field-error" role="alert" hidden></p>
+    </form>
+
+    <section class="panel candidates-panel" id="candidates-panel" aria-label="模糊候选词" hidden>
+      <div class="panel__head">
+        <div>
+          <h2 class="panel__title">你是不是要找…</h2>
+          <p class="panel__subtitle">按 ↑ ↓ 选择候选词，回车查看完整词条</p>
+        </div>
+        <span class="badge" id="candidates-count"></span>
+      </div>
+      <div class="candidate-list" id="candidate-list" role="listbox" aria-label="候选词"></div>
+    </section>
+
+    <section class="result-card" id="result" aria-live="polite" aria-label="查询结果"></section>
+
+    <section class="panel history-panel" aria-label="搜索记录">
+      <div class="panel__head">
+        <div>
+          <h2 class="panel__title">搜索记录</h2>
+          <p class="panel__subtitle">本地草稿 · 仅保存在当前浏览器</p>
+        </div>
+        <div class="history-panel__actions">
+          <button class="btn btn--ghost btn--sm" type="button" id="history-clear" disabled>清空</button>
+        </div>
+      </div>
+      <div class="history-list__state" id="history-empty">还没有搜索记录，查一个单词试试。</div>
+      <ul class="history-list" id="history-list" hidden></ul>
+    </section>
+  </main>
+</div>
+
+<script id="dict-data" type="application/json">__DICT_JSON__</script>
+<script>
+(function () {
+  'use strict';
+
+  var FIELDS = ['word', 'phonetic', 'meaning', 'definition_en', 'collins', 'oxford', 'tag', 'bnc', 'frq', 'exchange', 'id'];
+  var HISTORY_KEY = 'wordquery-history';
+  var MAX_HISTORY = 50;
+  var MAX_QUERY = 64;
+  var MAX_CANDIDATES = 20;
+
+  var rawDict;
+  try {
+    rawDict = JSON.parse(document.getElementById('dict-data').textContent);
+  } catch (e) {
+    rawDict = [];
+  }
+
+  // 按综合词频升序排列，数组下标即词频排名（越小越常用）。
+  var keys = new Array(rawDict.length);
+  var byWord = new Map();
+  for (var i = 0; i < rawDict.length; i++) {
+    var t = rawDict[i];
+    var k = String(t[0]).toLowerCase();
+    keys[i] = k;
+    if (!byWord.has(k)) byWord.set(k, t);
+  }
+  document.getElementById('dict-badge').textContent = '离线词库 · ' + rawDict.length.toLocaleString('zh-CN') + ' 词';
+
+  var form = document.getElementById('search-form');
+  var row = document.getElementById('search-row');
+  var input = document.getElementById('word-input');
+  var errorEl = document.getElementById('word-input-error');
+  var candidatesPanel = document.getElementById('candidates-panel');
+  var candidateList = document.getElementById('candidate-list');
+  var candidatesCount = document.getElementById('candidates-count');
+  var result = document.getElementById('result');
+  var historyList = document.getElementById('history-list');
+  var historyEmpty = document.getElementById('history-empty');
+  var historyClear = document.getElementById('history-clear');
+
+  var candidates = [];
+  var activeIndex = -1;
+  var lastQuery = '';
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function commonPrefixLen(a, b) {
+    var n = Math.min(a.length, b.length), i = 0;
+    while (i < n && a.charCodeAt(i) === b.charCodeAt(i)) i++;
+    return i;
+  }
+
+  // Optimal String Alignment（Damerau-Levenshtein，含相邻字母换位），超过 max 提前返回 max+1。
+  function editDistance(a, b, max) {
+    var la = a.length, lb = b.length;
+    if (Math.abs(la - lb) > max) return max + 1;
+    var cap = max + 1;
+    var prev2 = new Int16Array(lb + 1);
+    var prev = new Int16Array(lb + 1);
+    var cur = new Int16Array(lb + 1);
+    for (var j = 0; j <= lb; j++) prev[j] = j;
+    for (var i = 1; i <= la; i++) {
+      cur[0] = i;
+      var ca = a.charCodeAt(i - 1);
+      var rowMin = i;
+      for (var k = 1; k <= lb; k++) {
+        var cost = ca === b.charCodeAt(k - 1) ? 0 : 1;
+        var v = Math.min(cur[k - 1] + 1, prev[k] + 1, prev[k - 1] + cost);
+        if (i > 1 && k > 1 && ca === b.charCodeAt(k - 2) && a.charCodeAt(i - 2) === b.charCodeAt(k - 1)) {
+          v = Math.min(v, prev2[k - 2] + 1);
+        }
+        cur[k] = v;
+        if (v < rowMin) rowMin = v;
+      }
+      if (rowMin > max) return cap;
+      var tmp = prev2; prev2 = prev; prev = cur; cur = tmp;
+    }
+    return prev[lb];
+  }
+
+  function bigramsOf(q) {
+    var set = new Set();
+    for (var i = 0; i + 1 < q.length; i++) set.add(q.slice(i, i + 2));
+    return Array.from(set);
+  }
+
+  /**
+   * 全内存模糊搜索，相关度优先级：前缀(1000) > 子串(800) > 拼写容错(600) > 公共前缀(400)。
+   * 拼写容错先用长度差与二元语法命中数粗筛，再做 Damerau-Levenshtein 精确判定。
+   */
+  function fuzzySearch(q, limit) {
+    if (!q) return [];
+    var L = q.length;
+    var maxDist = L <= 5 ? 1 : 2;
+    var bg = bigramsOf(q);
+    var needBg = Math.max(1, L - 1 - 2 * maxDist);
+    var TierPrefix = 1000, TierSubstr = 800, TierTypo = 600, TierNear = 400;
+    var hits = [];
+
+    for (var i = 0; i < keys.length; i++) {
+      var w = keys[i], wl = w.length;
+      var tier = 0, dist = 0, pref = 0, extra = 0, pos = -1;
+
+      if (w.startsWith(q)) {
+        tier = TierPrefix;
+      } else {
+        pos = w.indexOf(q);
+        if (pos !== -1) {
+          tier = TierSubstr;
+          extra = w.endsWith(q) ? 2 : (pos <= 2 ? 1 : 0);
+        } else {
+          if (Math.abs(wl - L) <= maxDist && bg.length > 0) {
+            var matched = 0;
+            for (var b = 0; b < bg.length; b++) {
+              if (w.indexOf(bg[b]) !== -1) matched++;
+            }
+            if (matched >= needBg) {
+              dist = editDistance(q, w, maxDist);
+              if (dist <= maxDist) {
+                tier = TierTypo;
+                extra = (wl === L ? 2 : 0) + (w.charCodeAt(0) === q.charCodeAt(0) ? 1 : 0);
+              }
+            }
+          }
+          if (!tier && L >= 4 && wl >= 4) {
+            pref = commonPrefixLen(q, w);
+            if (pref >= Math.min(4, L)) tier = TierNear;
+          }
+        }
+      }
+
+      if (tier) hits.push({ i: i, tier: tier, dist: dist, pref: pref, extra: extra });
+    }
+
+    hits.sort(function (a, b) {
+      if (a.tier !== b.tier) return b.tier - a.tier;
+      if (a.tier === TierNear && a.pref !== b.pref) return b.pref - a.pref;
+      if (a.tier === TierSubstr || a.tier === TierTypo) {
+        if (a.extra !== b.extra) return b.extra - a.extra;
+      }
+      var wa = keys[a.i], wb = keys[b.i];
+      if (a.tier === TierSubstr && wa.length !== wb.length) return wa.length - wb.length;
+      if (a.dist !== b.dist) return a.dist - b.dist;
+      if (a.i !== b.i) return a.i - b.i;
+      if (wa.length !== wb.length) return wa.length - wb.length;
+      return wa < wb ? -1 : wa > wb ? 1 : 0;
+    });
+
+    var out = [];
+    for (var n = 0; n < hits.length && n < limit; n++) out.push(rawDict[hits[n].i]);
+    return out;
+  }
+
+  function kindLabel(t, q, L) {
+    var w = String(t[0]).toLowerCase();
+    if (w.startsWith(q)) return '前缀';
+    if (w.indexOf(q) !== -1) return '包含';
+    if (Math.abs(w.length - L) <= (L <= 5 ? 1 : 2) && editDistance(q, w, L <= 5 ? 1 : 2) <= (L <= 5 ? 1 : 2)) return '拼写相近';
+    return '词首相近';
+  }
+
+  function badge(value, prefix) {
+    return value === null || value === '' || value === undefined ? '' : prefix + ' ' + value;
+  }
+
+  function showIdle() {
+    result.innerHTML =
+      '<div class="state-panel">' +
+        '<div class="state-panel__emoji" aria-hidden="true">📚</div>' +
+        '<h2>开始一次查询</h2>' +
+        '<p>输入单词，即刻查看释义、发音与用法。</p>' +
+      '</div>';
+  }
+
+  function showNotFound(q) {
+    result.innerHTML =
+      '<div class="state-panel">' +
+        '<div class="state-panel__emoji" aria-hidden="true">🔎</div>' +
+        '<h2>没有找到「' + esc(q) + '」</h2>' +
+        '<p>检查一下拼写，或试试这个单词的前缀。</p>' +
+      '</div>';
+  }
+
+  function showPickHint(q) {
+    result.innerHTML =
+      '<div class="state-panel">' +
+        '<div class="state-panel__emoji" aria-hidden="true">👉</div>' +
+        '<h2>没有完全匹配的「' + esc(q) + '」</h2>' +
+        '<p>已列出最接近的候选词，点击或按 ↑ ↓ + 回车查看完整词条。</p>' +
+      '</div>';
+  }
+
+  function showError(msg) {
+    result.innerHTML =
+      '<div class="state-panel state-panel--error" role="alert">' +
+        '<div class="state-panel__emoji" aria-hidden="true">⚠️</div>' +
+        '<h2>查询中断</h2>' +
+        '<p>' + esc(msg || '检索词库时发生异常，请重试。') + '</p>' +
+        '<button class="btn btn--secondary btn--sm" type="button" id="retry-btn">重试</button>' +
+      '</div>';
+    var btn = document.getElementById('retry-btn');
+    if (btn) btn.addEventListener('click', function () { doSearch(lastQuery); });
+  }
+
+  function showCard(t) {
+    var badges = '';
+    var list = [
+      badge(t[6], ''),
+      badge(t[4], 'Collins'),
+      badge(t[5], 'Oxford'),
+      badge(t[7], 'BNC'),
+      badge(t[8], 'FRQ')
+    ];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i]) badges += '<span class="badge' + (i === 0 ? ' badge--accent' : '') + '">' + esc(list[i]) + '</span>';
+    }
+    var html =
+      '<article class="word-detail">' +
+        '<header class="word-detail__head">' +
+          '<div>' +
+            '<h2 class="word-detail__word">' + esc(t[0]) + '</h2>' +
+            (t[1] ? '<p class="word-detail__phonetic">/' + esc(t[1]) + '/</p>' : '') +
+          '</div>' +
+          '<div class="word-detail__badges">' + badges + '</div>' +
+        '</header>';
+    if (t[2]) html += '<section class="word-detail__section"><h3>中文释义</h3><p class="word-detail__meaning">' + esc(t[2]) + '</p></section>';
+    if (t[3]) html += '<section class="word-detail__section"><h3>English Definition</h3><p class="word-detail__definition">' + esc(t[3]) + '</p></section>';
+    if (t[9]) html += '<section class="word-detail__section"><h3>词形变化</h3><p class="word-detail__exchange">' + esc(t[9]) + '</p></section>';
+    html += '</article>';
+    result.innerHTML = html;
+  }
+
+  function hideCandidates() {
+    candidates = [];
+    activeIndex = -1;
+    candidatesPanel.hidden = true;
+    candidateList.innerHTML = '';
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+  }
+
+  function renderCandidates(list, q) {
+    if (!list.length) { hideCandidates(); return; }
+    candidates = list;
+    activeIndex = -1;
+    candidatesPanel.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    input.removeAttribute('aria-activedescendant');
+    candidatesCount.textContent = '共 ' + list.length + ' 条';
+    var html = '', L = q.length;
+    for (var i = 0; i < list.length; i++) {
+      var t = list[i];
+      html +=
+        '<button type="button" class="candidate-item" role="option" aria-selected="false" ' +
+          'id="candidate-' + i + '" data-index="' + i + '">' +
+          '<span class="candidate-item__word">' + esc(t[0]) + '</span>' +
+          (t[1] ? '<span class="candidate-item__phonetic">/' + esc(t[1]) + '/</span>' : '') +
+          '<span class="candidate-item__meaning">' + esc(t[2] || t[3] || '') + '</span>' +
+          '<span class="candidate-item__kind">' + esc(kindLabel(t, q, L)) + '</span>' +
+        '</button>';
+    }
+    candidateList.innerHTML = html;
+  }
+
+  function setActive(next) {
+    if (!candidates.length) return;
+    activeIndex = (next + candidates.length) % candidates.length;
+    var nodes = candidateList.querySelectorAll('.candidate-item');
+    for (var i = 0; i < nodes.length; i++) {
+      var on = i === activeIndex;
+      nodes[i].classList.toggle('candidate-item--active', on);
+      nodes[i].setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+    var active = nodes[activeIndex];
+    if (active) {
+      input.setAttribute('aria-activedescendant', active.id);
+      active.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function setError(msg) {
+    if (!msg) {
+      errorEl.hidden = true;
+      errorEl.textContent = '';
+      row.classList.remove('search-box__row--error');
+      input.setAttribute('aria-invalid', 'false');
+    } else {
+      errorEl.hidden = false;
+      errorEl.textContent = msg;
+      row.classList.add('search-box__row--error');
+      input.setAttribute('aria-invalid', 'true');
+    }
+  }
+
+  /* ============ 本地搜索历史 ============ */
+  function loadHistory() {
+    try {
+      var raw = localStorage.getItem(HISTORY_KEY);
+      if (!raw) return [];
+      var arr = JSON.parse(raw);
+      if (!Array.isArray(arr)) return [];
+      var out = [];
+      for (var i = 0; i < arr.length; i++) {
+        var item = arr[i];
+        var w = typeof item === 'string' ? item : (item && item.w);
+        var t = typeof item === 'object' && item ? Number(item.t) : 0;
+        if (w) out.push({ w: String(w), t: t || Date.now() });
+      }
+      return out.slice(0, MAX_HISTORY);
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveHistory(list) {
+    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(list)); } catch (e) {}
+  }
+
+  function formatTime(ts) {
+    try {
+      return new Date(ts).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    } catch (e) { return ''; }
+  }
+
+  function renderHistory() {
+    var items = loadHistory();
+    historyList.innerHTML = '';
+    historyClear.disabled = items.length === 0;
+    historyEmpty.hidden = items.length > 0;
+    historyList.hidden = items.length === 0;
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      var li = document.createElement('li');
+      li.className = 'history-item';
+      li.innerHTML =
+        '<button type="button" class="history-item__word" data-word="' + esc(item.w) + '">' + esc(item.w) + '</button>' +
+        '<span class="history-item__time">' + esc(formatTime(item.t)) + '</span>' +
+        '<button type="button" class="icon-btn" data-remove="' + esc(item.w) + '" aria-label="删除 ' + esc(item.w) + ' 的记录">×</button>';
+      historyList.appendChild(li);
+    }
+  }
+
+  function addHistory(word) {
+    var list = loadHistory().filter(function (x) { return x.w.toLowerCase() !== word.toLowerCase(); });
+    list.unshift({ w: word, t: Date.now() });
+    saveHistory(list.slice(0, MAX_HISTORY));
+    renderHistory();
+  }
+
+  /* ============ 查询流程 ============ */
+  function doSearch(value) {
+    var q = String(value == null ? '' : value).trim();
+    setError('');
+    if (!q) {
+      setError('请输入要查询的单词');
+      hideCandidates();
+      return;
+    }
+    if (q.length > MAX_QUERY) {
+      setError('查询内容不能超过 ' + MAX_QUERY + ' 个字符');
+      hideCandidates();
+      return;
+    }
+    lastQuery = q;
+    input.value = q;
+    try {
+      var exact = byWord.get(q.toLowerCase());
+      if (exact) {
+        hideCandidates();
+        showCard(exact);
+        addHistory(String(exact[0]));
+        return;
+      }
+      var list = fuzzySearch(q.toLowerCase(), MAX_CANDIDATES);
+      renderCandidates(list, q.toLowerCase());
+      if (list.length) showPickHint(q);
+      else showNotFound(q);
+    } catch (e) {
+      hideCandidates();
+      showError('检索词库时发生异常：' + (e && e.message ? e.message : '未知错误'));
+    }
+  }
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var q = input.value.trim();
+    if (!q) { setError('请输入要查询的单词'); return; }
+    if (q.length > MAX_QUERY) { setError('查询内容不能超过 ' + MAX_QUERY + ' 个字符'); return; }
+    if (!candidatesPanel.hidden && candidates.length && !byWord.has(q.toLowerCase())) {
+      var picked = candidates[activeIndex >= 0 ? activeIndex : 0];
+      hideCandidates();
+      showCard(picked);
+      input.value = String(picked[0]);
+      addHistory(String(picked[0]));
+      return;
+    }
+    doSearch(q);
+  });
+
+  input.addEventListener('input', function () {
+    setError('');
+    var q = input.value.trim().toLowerCase();
+    if (!q) {
+      hideCandidates();
+      showIdle();
+      return;
+    }
+    if (q.length > MAX_QUERY) {
+      hideCandidates();
+      setError('查询内容不能超过 ' + MAX_QUERY + ' 个字符');
+      return;
+    }
+    try {
+      if (byWord.has(q)) {
+        hideCandidates();
+        showCard(byWord.get(q));
+        return;
+      }
+      var list = fuzzySearch(q, MAX_CANDIDATES);
+      renderCandidates(list, q);
+      if (list.length) showPickHint(q);
+      else showNotFound(q);
+    } catch (e) {
+      hideCandidates();
+      showError('检索词库时发生异常：' + (e && e.message ? e.message : '未知错误'));
+    }
+  });
+
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowDown') {
+      if (!candidatesPanel.hidden && candidates.length) { e.preventDefault(); setActive(activeIndex + 1); }
+    } else if (e.key === 'ArrowUp') {
+      if (!candidatesPanel.hidden && candidates.length) { e.preventDefault(); setActive(activeIndex - 1); }
+    } else if (e.key === 'Escape') {
+      hideCandidates();
+    }
+  });
+
+  candidateList.addEventListener('click', function (e) {
+    var btn = e.target.closest('.candidate-item');
+    if (!btn) return;
+    var t = candidates[Number(btn.getAttribute('data-index'))];
+    if (!t) return;
+    hideCandidates();
+    input.value = String(t[0]);
+    setError('');
+    showCard(t);
+    addHistory(String(t[0]));
+    input.focus();
+  });
+
+  historyList.addEventListener('click', function (e) {
+    var wordBtn = e.target.closest('.history-item__word');
+    if (wordBtn) {
+      var w = wordBtn.getAttribute('data-word');
+      hideCandidates();
+      doSearch(w);
+      input.focus();
+      return;
+    }
+    var removeBtn = e.target.closest('.icon-btn');
+    if (removeBtn) {
+      var target = removeBtn.getAttribute('data-remove');
+      var kept = loadHistory().filter(function (x) { return x.w.toLowerCase() !== target.toLowerCase(); });
+      saveHistory(kept);
+      renderHistory();
+    }
+  });
+
+  historyClear.addEventListener('click', function () {
+    if (!window.confirm('确定清空全部本地搜索记录吗？此操作不可撤销。')) return;
+    saveHistory([]);
+    renderHistory();
+  });
+
+  showIdle();
+  renderHistory();
+  input.focus();
+})();
+</script>
+</body>
+</html>

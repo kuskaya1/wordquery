@@ -1,4 +1,4 @@
-/** 与 Supabase 表结构一一对应的领域类型（数据层契约，勿随意改名）。 */
+/** 领域数据类型（数据层契约，勿随意改名）。 */
 
 export type WordRecord = {
   id: number

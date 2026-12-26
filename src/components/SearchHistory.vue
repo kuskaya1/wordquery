@@ -1,17 +1,14 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { friendlyMessage } from '@/lib/errors'
-import { downloadHistory, uploadHistory } from '@/lib/historyApi'
-import { currentUserId, isLoggedIn } from '@/lib/session'
 import { pushToast } from '@/lib/toast'
-import { getAllRecords, markAllDeleted, markDeleted, markSynced, mergeCloudRows } from '@/lib/db'
+import { getAllRecords, markAllDeleted, markDeleted } from '@/lib/db'
 import type { LocalSearchRecord } from '@/lib/types'
 
 const emit = defineEmits<{ select: [word: string] }>()
 
 const records = ref<LocalSearchRecord[]>([])
 const loading = ref(false)
-const syncing = ref(false)
 const error = ref('')
 
 async function refresh(): Promise<void> {
@@ -56,39 +53,6 @@ async function handleClear(): Promise<void> {
   }
 }
 
-async function handleUpload(): Promise<void> {
-  const userId = currentUserId.value
-  if (syncing.value || !userId) return
-  syncing.value = true
-  try {
-    const all = await getAllRecords()
-    await uploadHistory(all, userId)
-    await markSynced(all.map((record) => record.id))
-    await refresh()
-    pushToast('success', `已上传 ${all.length} 条记录`)
-  } catch (cause) {
-    pushToast('error', friendlyMessage(cause, '上传失败，请重试'))
-  } finally {
-    syncing.value = false
-  }
-}
-
-async function handleDownload(): Promise<void> {
-  const userId = currentUserId.value
-  if (syncing.value || !userId) return
-  syncing.value = true
-  try {
-    const rows = await downloadHistory(userId)
-    const merged = await mergeCloudRows(rows, userId)
-    await refresh()
-    pushToast('success', merged > 0 ? `已合并 ${merged} 条云端记录` : '已是最新，无需更新')
-  } catch (cause) {
-    pushToast('error', friendlyMessage(cause, '下载失败，请重试'))
-  } finally {
-    syncing.value = false
-  }
-}
-
 onMounted(refresh)
 defineExpose({ refresh })
 </script>
@@ -98,18 +62,10 @@ defineExpose({ refresh })
     <div class="panel__head">
       <div>
         <h2 class="panel__title">搜索记录</h2>
-        <p class="panel__subtitle">{{ isLoggedIn ? '本地草稿 · 支持云端双向同步' : '本地草稿 · 无需登录，登录后可同步云端' }}</p>
+        <p class="panel__subtitle">本地草稿 · 仅保存在当前浏览器</p>
       </div>
       <div class="history-panel__actions">
-        <template v-if="isLoggedIn">
-          <button class="btn btn--secondary btn--sm" type="button" :disabled="syncing" @click="handleUpload">
-            {{ syncing ? '同步中…' : '⬆ 上传到云端' }}
-          </button>
-          <button class="btn btn--secondary btn--sm" type="button" :disabled="syncing" @click="handleDownload">
-            {{ syncing ? '同步中…' : '⬇ 从云端下载' }}
-          </button>
-        </template>
-        <button class="btn btn--ghost btn--sm" type="button" :disabled="syncing || records.length === 0" @click="handleClear">
+        <button class="btn btn--ghost btn--sm" type="button" :disabled="records.length === 0" @click="handleClear">
           清空
         </button>
       </div>
@@ -125,7 +81,6 @@ defineExpose({ refresh })
           {{ record.word }}
         </button>
         <span class="history-item__time">{{ formatTime(record.queried_at) }}</span>
-        <span v-if="isLoggedIn && !record.synced" class="history-item__dot" title="尚未上传云端" aria-label="未同步"></span>
         <button class="icon-btn" type="button" :aria-label="`删除 ${record.word} 的记录`" @click="handleDelete(record)">×</button>
       </li>
     </ul>

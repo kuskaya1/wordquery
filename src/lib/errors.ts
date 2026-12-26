@@ -18,7 +18,7 @@ const authHints: Array<[RegExp, string]> = [
   [/failed to fetch|network|fetch failed/i, '网络连接异常，请检查网络后重试'],
 ]
 
-/** Supabase 返回英文原文时，给出更友好的提示；未命中则原样返回。 */
+/** 服务端返回英文原文时，给出更友好的提示；未命中则原样返回。 */
 export function friendlyMessage(error: unknown, fallback?: string): string {
   const raw = toMessage(error, fallback ?? '操作失败，请稍后重试')
   const hit = authHints.find(([pattern]) => pattern.test(raw))
