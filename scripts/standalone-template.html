@@ -316,7 +316,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
   </main>
 </div>
 
-<script id="dict-data" type="application/json">__DICT_JSON__</script>
+<script id="dict-b64" type="text/plain">__DICT_B64__</script>
 <script>
 (function () {
   'use strict';
@@ -327,27 +327,14 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
   var MAX_QUERY = 64;
   var MAX_CANDIDATES = 20;
 
-  var rawDict;
-  try {
-    rawDict = JSON.parse(document.getElementById('dict-data').textContent);
-  } catch (e) {
-    rawDict = [];
-  }
-
-  // 按综合词频升序排列，数组下标即词频排名（越小越常用）。
-  var keys = new Array(rawDict.length);
+  var rawDict = [];
+  var keys = [];
   var byWord = new Map();
-  for (var i = 0; i < rawDict.length; i++) {
-    var t = rawDict[i];
-    var k = String(t[0]).toLowerCase();
-    keys[i] = k;
-    if (!byWord.has(k)) byWord.set(k, t);
-  }
-  document.getElementById('dict-badge').textContent = '离线词库 · ' + rawDict.length.toLocaleString('zh-CN') + ' 词';
 
   var form = document.getElementById('search-form');
   var row = document.getElementById('search-row');
   var input = document.getElementById('word-input');
+  var submitBtn = form.querySelector('button[type="submit"]');
   var errorEl = document.getElementById('word-input-error');
   var candidatesPanel = document.getElementById('candidates-panel');
   var candidateList = document.getElementById('candidate-list');
@@ -360,6 +347,54 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
   var candidates = [];
   var activeIndex = -1;
   var lastQuery = '';
+
+  function showLoading() {
+    result.innerHTML =
+      '<div class="state-panel">' +
+        '<div class="state-panel__emoji" aria-hidden="true">⏳</div>' +
+        '<h2>正在从本地解码词库…</h2>' +
+        '<p>词库已内嵌在页面中，正在解压到本地内存，请稍候。</p>' +
+      '</div>';
+  }
+
+  function showLoadError(msg) {
+    result.innerHTML =
+      '<div class="state-panel state-panel--error" role="alert">' +
+        '<div class="state-panel__emoji" aria-hidden="true">⚠️</div>' +
+        '<h2>词库加载失败</h2>' +
+        '<p>' + esc(msg || '无法解码内嵌词库。') + '</p>' +
+      '</div>';
+  }
+
+  /**
+   * 与参考项目同构的本地解码链路：
+   * base64 → atob → Uint8Array → gzip 魔数校验 → DecompressionStream('gzip') → UTF-8 文本。
+   * 全程无网络请求，解码结果只存于当前页面内存。
+   */
+  function decodeDict(b64) {
+    var bin = atob(b64);
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    if (bytes.length < 2 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) {
+      throw new Error('内嵌词库不是有效的 gzip 数据');
+    }
+    var stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return new Response(stream).text();
+  }
+
+  // 按综合词频升序排列，数组下标即词频排名（越小越常用）。
+  function buildIndex(list) {
+    rawDict = list;
+    keys = new Array(list.length);
+    byWord = new Map();
+    for (var i = 0; i < list.length; i++) {
+      var t = list[i];
+      var k = String(t[0]).toLowerCase();
+      keys[i] = k;
+      if (!byWord.has(k)) byWord.set(k, t);
+    }
+    document.getElementById('dict-badge').textContent = '离线词库 · ' + list.length.toLocaleString('zh-CN') + ' 词';
+  }
 
   function esc(s) {
     return String(s == null ? '' : s)
@@ -796,9 +831,47 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
     renderHistory();
   });
 
-  showIdle();
-  renderHistory();
-  input.focus();
+  function init() {
+    showLoading();
+    renderHistory();
+    input.disabled = true;
+    submitBtn.disabled = true;
+
+    // 延后一帧启动解码，让「正在从本地解码词库…」先完成绘制。
+    setTimeout(function () {
+      if (typeof atob !== 'function' || typeof DecompressionStream !== 'function' ||
+          typeof Blob !== 'function' || typeof Response !== 'function') {
+        showLoadError('当前浏览器不支持解压词库，请升级到较新版本浏览器');
+        return;
+      }
+      var node = document.getElementById('dict-b64');
+      var b64 = node ? node.textContent.trim() : '';
+      if (!b64) {
+        showLoadError('内嵌词库为空，无法加载');
+        return;
+      }
+      var text;
+      try {
+        text = decodeDict(b64);
+      } catch (e) {
+        showLoadError('当前浏览器不支持解压词库，请升级到较新版本浏览器');
+        return;
+      }
+      text.then(function (json) {
+        var list = JSON.parse(json);
+        if (!Array.isArray(list)) throw new Error('词库数据格式不正确');
+        buildIndex(list);
+        input.disabled = false;
+        submitBtn.disabled = false;
+        showIdle();
+        input.focus();
+      }).catch(function (e) {
+        showLoadError('词库解码失败：' + (e && e.message ? e.message : '未知错误'));
+      });
+    }, 0);
+  }
+
+  init();
 })();
 </script>
 </body>

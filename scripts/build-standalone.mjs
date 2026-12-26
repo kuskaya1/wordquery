@@ -9,8 +9,9 @@
  *
  * 产物：项目根目录 index.html
  *   - <style> 内联全部 CSS
- *   - <script id="dict-data" type="application/json"> 内联紧凑词库 JSON
- *   - <script> 内联全部应用 JS（精确/前缀/子串/拼写容错搜索 + 本地历史）
+ *   - <script id="dict-b64" type="text/plain"> 内联 gzip(level 9) → base64 词库
+ *   - <script> 内联全部应用 JS（atob → Uint8Array → DecompressionStream 解码 +
+ *     精确/前缀/子串/拼写容错搜索 + 本地历史）
  *   - 无 <script src> / <link rel="stylesheet"> / fetch / 外链资源
  *
  * 字段映射与 scripts/build-dict.mjs 一致（丢弃 pos/detail/audio）：
@@ -32,7 +33,7 @@ const DEFAULT_CSV = 'C:/Users/吴永辉/Downloads/ecdict.csv'
 const TEMPLATE = path.join(ROOT, 'scripts', 'standalone-template.html')
 const OUT = path.join(ROOT, 'index.html')
 const HEADER = 'word,phonetic,definition,translation,pos,collins,oxford,tag,bnc,frq,exchange,detail,audio'
-const PLACEHOLDER = '__DICT_JSON__'
+const PLACEHOLDER = '__DICT_B64__'
 const DEFAULT_LIMIT = 30000
 const MISSING_RANK = 60000
 
@@ -181,23 +182,23 @@ console.log(`[build-standalone] 解析 ${entries.length} 行有效词${badRows ?
 entries.sort((a, b) => a.score - b.score || (a.word.toLowerCase() < b.word.toLowerCase() ? -1 : a.word.toLowerCase() > b.word.toLowerCase() ? 1 : 0))
 const selected = entries.slice(0, LIMIT).map((e) => e.tuple)
 
-// 转义 HTML 敏感字符，避免词条文本中的 </script> 或 <!-- 提前闭合内联脚本块。
+// 与参考项目同构：词库以 gzip(level 9) → base64 内嵌，运行时 atob + DecompressionStream 解码。
+// base64 仅含 A-Za-z0-9+/=，不会触发 </script> 或 HTML 实体转义问题。
 const dictJson = JSON.stringify(selected)
-  .replace(/</g, '\\u003c')
-  .replace(/>/g, '\\u003e')
-  .replace(/&/g, '\\u0026')
+const dictGzip = zlib.gzipSync(Buffer.from(dictJson, 'utf8'), { level: 9 })
+const dictB64 = dictGzip.toString('base64')
 
 const template = fs.readFileSync(TEMPLATE, 'utf8')
 if (!template.includes(PLACEHOLDER)) throw new Error(`模板缺少占位符 ${PLACEHOLDER}`)
-const html = template.replace(PLACEHOLDER, () => dictJson)
+const html = template.replace(PLACEHOLDER, () => dictB64)
 fs.writeFileSync(OUT, html, 'utf8')
 
 const htmlBytes = Buffer.byteLength(html, 'utf8')
 const jsonBytes = Buffer.byteLength(dictJson, 'utf8')
-const gzipBytes = zlib.gzipSync(Buffer.from(html, 'utf8'), { level: 9 }).length
+const htmlGzipBytes = zlib.gzipSync(Buffer.from(html, 'utf8'), { level: 9 }).length
 console.log(
   `[build-standalone] 完成：入选 ${selected.length} 词，` +
-  `内联 JSON ${(jsonBytes / 1048576).toFixed(2)} MB，` +
+  `词库 JSON ${(jsonBytes / 1048576).toFixed(2)} MB → gzip ${(dictGzip.length / 1048576).toFixed(2)} MB → base64 ${(dictB64.length / 1048576).toFixed(2)} MB，` +
   `index.html ${(htmlBytes / 1048576).toFixed(2)} MB` +
-  `（服务端 gzip 约 ${(gzipBytes / 1048576).toFixed(2)} MB）`,
+  `（服务端 gzip 约 ${(htmlGzipBytes / 1048576).toFixed(2)} MB）`,
 )
