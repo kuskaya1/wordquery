@@ -30,11 +30,12 @@ jobs:
         uses: actions/checkout@v4
 
       # 单文件应用完全自包含（CSS/JS/词库全部内联），无需 Node 构建步骤。
-      # 仅把根目录 index.html 复制到干净输出目录，确保线上没有 assets/ 或 dict/ 残留。
+      # 只发布主页面与按需打开的全量版，不带上 assets/ 或 dict/ 残留。
       - name: Prepare site
         run: |
           mkdir -p site
           cp index.html site/index.html
+          cp wordquery-full.html site/wordquery-full.html
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
