@@ -423,10 +423,13 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
     if (phaseEl) phaseEl.textContent = msg || '当前浏览器不支持解压词库，请升级到较新版本浏览器';
   };
 
+  window.__dictReadyState = false;
   window.__dictReady = function () {
+    window.__dictReadyState = true;
     if (boot) boot.hidden = true;
     var shell = document.getElementById('app-shell');
     if (shell) shell.hidden = false;
+    if (typeof window.__wqApplyRoute === 'function') window.__wqApplyRoute(false);
   };
 
   window.__dictProgress(0, 0, 'loading');
@@ -519,7 +522,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
       <div class="about-hero">
         <span class="about-hero__mark" aria-hidden="true">WQ</span>
         <div>
-          <h2 class="panel__title">WordQuery · 单词查询</h2>
+          <h2 class="panel__title">WordQuery · 单词查询 <span class="badge badge--accent" id="app-version">__APP_VERSION__</span></h2>
           <p class="panel__subtitle">离线可用的英语词库查询工具，无需登录，无后端，词库随页面一起交付。</p>
         </div>
       </div>
@@ -585,6 +588,55 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
     </div>
   </main>
 </div>
+
+<script>
+/* 路由提前到词库数据之前：#/about 是纯静态内容，立即显示，不等待词库下载与解码。 */
+(function () {
+  'use strict';
+  var boot = document.getElementById('boot');
+  var shell = document.getElementById('app-shell');
+  var viewSearch = document.getElementById('view-search');
+  var viewAbout = document.getElementById('view-about');
+  var navSearch = document.getElementById('nav-search');
+  var navAbout = document.getElementById('nav-about');
+
+  function isAbout() {
+    var h = window.location.hash || '';
+    return h === '#/about' || h === '#about' || h === '#!/about';
+  }
+
+  function applyRoute(restoreFocus) {
+    var about = isAbout();
+    var ready = !!window.__dictReadyState;
+    if (viewSearch) viewSearch.hidden = about;
+    if (viewAbout) viewAbout.hidden = !about;
+    if (navSearch) {
+      if (about) { navSearch.classList.remove('app-nav__link--active'); navSearch.removeAttribute('aria-current'); }
+      else { navSearch.classList.add('app-nav__link--active'); navSearch.setAttribute('aria-current', 'page'); }
+    }
+    if (navAbout) {
+      if (about) { navAbout.classList.add('app-nav__link--active'); navAbout.setAttribute('aria-current', 'page'); }
+      else { navAbout.classList.remove('app-nav__link--active'); navAbout.removeAttribute('aria-current'); }
+    }
+    if (about || ready) {
+      if (boot) boot.hidden = true;
+      if (shell) shell.hidden = false;
+    } else {
+      if (boot) boot.hidden = false;
+      if (shell) shell.hidden = true;
+    }
+    if (restoreFocus && !about) {
+      var input = document.getElementById('word-input');
+      if (input && !input.disabled) input.focus();
+    }
+  }
+
+  window.__wqApplyRoute = applyRoute;
+  window.__wqIsAbout = isAbout;
+  window.addEventListener('hashchange', function () { applyRoute(true); });
+  applyRoute(false);
+})();
+</script>
 
 <script>
 __ES5_CODEC__
@@ -1181,6 +1233,15 @@ __DICT_PARTS__
   });
 
   function init() {
+    // 关于页为纯静态内容：若以 #/about 进入，跳过词库解码，切回查词页再启动。
+    if (typeof window.__wqIsAbout === 'function' && window.__wqIsAbout()) {
+      window.addEventListener('hashchange', function onLeaveAbout() {
+        if (window.__wqIsAbout()) return;
+        window.removeEventListener('hashchange', onLeaveAbout);
+        init();
+      });
+      return;
+    }
     showLoading();
     renderHistory();
     input.disabled = true;
@@ -1259,41 +1320,5 @@ __DICT_PARTS__
 </script>
 
 __DICT_BLOCKS__
-<script>
-/* 轻量 hash 路由：#/ 查词、#/about 关于。只切换视图显隐，不干预词库加载与初始化流程。 */
-(function () {
-  'use strict';
-  var viewSearch = document.getElementById('view-search');
-  var viewAbout = document.getElementById('view-about');
-  var navSearch = document.getElementById('nav-search');
-  var navAbout = document.getElementById('nav-about');
-
-  function isAbout() {
-    var h = window.location.hash || '';
-    return h === '#/about' || h === '#about' || h === '#!/about';
-  }
-
-  function applyRoute(restoreFocus) {
-    var about = isAbout();
-    if (viewSearch) viewSearch.hidden = about;
-    if (viewAbout) viewAbout.hidden = !about;
-    if (navSearch) {
-      if (about) { navSearch.classList.remove('app-nav__link--active'); navSearch.removeAttribute('aria-current'); }
-      else { navSearch.classList.add('app-nav__link--active'); navSearch.setAttribute('aria-current', 'page'); }
-    }
-    if (navAbout) {
-      if (about) { navAbout.classList.add('app-nav__link--active'); navAbout.setAttribute('aria-current', 'page'); }
-      else { navAbout.classList.remove('app-nav__link--active'); navAbout.removeAttribute('aria-current'); }
-    }
-    if (restoreFocus && !about) {
-      var input = document.getElementById('word-input');
-      if (input && !input.disabled) input.focus();
-    }
-  }
-
-  window.addEventListener('hashchange', function () { applyRoute(true); });
-  applyRoute(false);
-})();
-</script>
 </body>
 </html>

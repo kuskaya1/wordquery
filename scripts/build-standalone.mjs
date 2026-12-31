@@ -233,15 +233,17 @@ for (let off = 0; off < restList.length; off += DETAIL_BLOCK_SIZE) {
 const detailBlocks = Math.ceil(restList.length / DETAIL_BLOCK_SIZE)
 const blocksHtml = detailLines.join('\n')
 
+const APP_VERSION = 'v3.1.0'
 const template = fs.readFileSync(TEMPLATE, 'utf8')
 const CODEC = fs.readFileSync(path.join(ROOT, 'scripts', 'es5-inflate.js'), 'utf8')
-for (const ph of [PLACEHOLDER, '__ES5_CODEC__', '__DETAIL_BLOCKS__', '__DICT_BLOCKS__']) {
+for (const ph of [PLACEHOLDER, '__ES5_CODEC__', '__DETAIL_BLOCKS__', '__DICT_BLOCKS__', '__APP_VERSION__']) {
   if (!template.includes(ph)) throw new Error(`模板缺少占位符 ${ph}`)
 }
 if (/__DICT_B64__/.test(template)) throw new Error('模板仍使用旧的 __DICT_B64__ 占位符')
 const html = template
   .replace('__ES5_CODEC__', () => CODEC)
   .replace('__DETAIL_BLOCKS__', () => String(detailBlocks))
+  .replace('__APP_VERSION__', () => APP_VERSION)
   .replace(PLACEHOLDER, () => partsHtml)
   .replace('__DICT_BLOCKS__', () => blocksHtml)
 fs.writeFileSync(OUT, html, 'utf8')
