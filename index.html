@@ -92,8 +92,10 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
 .badge {
   display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px;
   background: var(--bg-soft); color: var(--muted); font-size: 12px; font-weight: 600;
+  white-space: nowrap;
 }
 .badge--accent { background: var(--accent-soft); color: var(--accent); }
+.badge--version { font-variant-numeric: tabular-nums; letter-spacing: .2px; }
 
 /* ============ Page & panels ============ */
 .page { flex: 1; width: 100%; max-width: 960px; margin: 0 auto; padding: 40px 20px 72px; }
@@ -299,7 +301,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
 }
 @media (max-width: 560px) {
   .app-header__inner { flex-wrap: wrap; gap: 10px; }
-  .app-header__right { width: 100%; justify-content: space-between; }
+  .app-header__right { width: 100%; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 }
 @media (prefers-color-scheme: dark) {
   .btn--primary, .brand__mark, .about-hero__mark, .jump-card { color: #11131c; }
@@ -449,6 +451,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
           <a class="app-nav__link" id="nav-about" href="#/about">关于</a>
         </nav>
         <span class="badge badge--accent" id="dict-badge">离线词库</span>
+        <span class="badge badge--version" id="header-version" title="当前版本">v3.1.1</span>
       </div>
     </div>
   </header>
@@ -522,10 +525,25 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
       <div class="about-hero">
         <span class="about-hero__mark" aria-hidden="true">WQ</span>
         <div>
-          <h2 class="panel__title">WordQuery · 单词查询 <span class="badge badge--accent" id="app-version">v3.1.0</span></h2>
+          <h2 class="panel__title">WordQuery · 单词查询 <span class="badge badge--accent" id="app-version">v3.1.1</span></h2>
           <p class="panel__subtitle">离线可用的英语词库查询工具，无需登录，无后端，词库随页面一起交付。</p>
         </div>
       </div>
+    </section>
+
+    <section class="panel" aria-label="更新内容公告">
+      <div class="panel__head">
+        <div>
+          <h2 class="panel__title">更新内容公告</h2>
+          <p class="panel__subtitle">按版本倒序记录近期改动</p>
+        </div>
+      </div>
+      <ul class="about-list">
+        <li><strong>v3.1.1</strong>：查词页与全量版页头同步显示版本号；关于页新增更新内容公告</li>
+        <li><strong>v3.1.0</strong>：关于页打开提速（提前路由、跳过词库解码，435ms→18ms）；关于页新增版本号徽标</li>
+        <li><strong>v3.0.0</strong>：两版打开耗时优化——核心索引先行、扩展字段分块按需解码、纯 ES5 解压回退；全量版体积 85.84MB→34.45MB、首屏可查提速约 4.8 倍；新增 0→100 加载进度条与「← 返回查词」按钮</li>
+        <li><strong>v2.x</strong>：3 万高频词单文件离线版、模糊搜索、本地搜索历史、关于页与成绩查询/全量词库入口</li>
+      </ul>
     </section>
 
     <section class="panel" aria-label="功能要点">

@@ -92,8 +92,10 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
 .badge {
   display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px;
   background: var(--bg-soft); color: var(--muted); font-size: 12px; font-weight: 600;
+  white-space: nowrap;
 }
 .badge--accent { background: var(--accent-soft); color: var(--accent); }
+.badge--version { font-variant-numeric: tabular-nums; letter-spacing: .2px; }
 
 /* ============ Boot / loading ============ */
 .boot-status {
@@ -267,8 +269,8 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
   .history-panel__actions .btn { flex: 1; padding: 0 8px; }
   .history-item { flex-wrap: wrap; }
   .history-item__time { font-size: 11px; }
-  .header__actions { gap: 8px; }
-  .header__actions .btn { padding: 0 12px; font-size: 12px; }
+  .header__actions { gap: 8px; flex-wrap: wrap; }
+  .header__actions .btn { padding: 0 12px; font-size: 12px; white-space: nowrap; }
 }
 @media (prefers-color-scheme: dark) {
   .btn--primary, .brand__mark { color: #11131c; }
@@ -295,6 +297,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
           <span>返回查词</span>
         </a>
         <span class="badge badge--accent" id="dict-badge">全量词库 · 加载中</span>
+        <span class="badge badge--version" id="header-version" title="当前版本">__APP_VERSION__</span>
       </div>
     </div>
   </header>

@@ -18,6 +18,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { fileURLToPath } from 'node:url'
+import { APP_VERSION } from './version.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const DEFAULT_CSV = 'C:/Users/吴永辉/Downloads/ecdict.csv'
@@ -135,12 +136,13 @@ const blocksHtml = detailLines.join('\n')
 
 const template = fs.readFileSync(TEMPLATE, 'utf8')
 const codec = fs.readFileSync(CODEC, 'utf8')
-for (const ph of ['__ES5_CODEC__', '__DETAIL_BLOCKS__', '__DICT_PARTS__', '__DICT_BLOCKS__']) {
+for (const ph of ['__ES5_CODEC__', '__DETAIL_BLOCKS__', '__DICT_PARTS__', '__DICT_BLOCKS__', '__APP_VERSION__']) {
   if (!template.includes(ph)) throw new Error(`模板缺少占位符 ${ph}`)
 }
 const html = template
   .replace('__ES5_CODEC__', () => codec)
   .replace('__DETAIL_BLOCKS__', () => String(detailBlocks))
+  .replace(/__APP_VERSION__/g, () => APP_VERSION)
   .replace('__DICT_PARTS__', () => partsHtml)
   .replace('__DICT_BLOCKS__', () => blocksHtml)
 fs.writeFileSync(OUT, html, 'utf8')
