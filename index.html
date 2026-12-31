@@ -451,7 +451,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
           <a class="app-nav__link" id="nav-about" href="#/about">关于</a>
         </nav>
         <span class="badge badge--accent" id="dict-badge">离线词库</span>
-        <span class="badge badge--version" id="header-version" title="当前版本">v3.1.1</span>
+        <span class="badge badge--version" id="header-version" title="当前版本">v3.1.2</span>
       </div>
     </div>
   </header>
@@ -525,7 +525,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
       <div class="about-hero">
         <span class="about-hero__mark" aria-hidden="true">WQ</span>
         <div>
-          <h2 class="panel__title">WordQuery · 单词查询 <span class="badge badge--accent" id="app-version">v3.1.1</span></h2>
+          <h2 class="panel__title">WordQuery · 单词查询 <span class="badge badge--accent" id="app-version">v3.1.2</span></h2>
           <p class="panel__subtitle">离线可用的英语词库查询工具，无需登录，无后端，词库随页面一起交付。</p>
         </div>
       </div>
@@ -539,6 +539,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
         </div>
       </div>
       <ul class="about-list">
+        <li><strong>v3.1.2</strong>：关于页新增工具通跳转入口</li>
         <li><strong>v3.1.1</strong>：查词页与全量版页头同步显示版本号；关于页新增更新内容公告</li>
         <li><strong>v3.1.0</strong>：关于页打开提速（提前路由、跳过词库解码，435ms→18ms）；关于页新增版本号徽标</li>
         <li><strong>v3.0.0</strong>：两版打开耗时优化——核心索引先行、扩展字段分块按需解码、纯 ES5 解压回退；全量版体积 85.84MB→34.45MB、首屏可查提速约 4.8 倍；新增 0→100 加载进度条与「← 返回查词」按钮</li>
@@ -590,6 +591,14 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
         </span>
         <span class="jump-card__arrow" aria-hidden="true">→</span>
       </a>
+      <a class="jump-card" href="https://kuskaya1.github.io/gongjutong/">
+        <span class="jump-card__icon" aria-hidden="true">🔧</span>
+        <span class="jump-card__body">
+          <span class="jump-card__title">工具通</span>
+          <span class="jump-card__desc">点击直接跳转到工具通（当前页打开）</span>
+        </span>
+        <span class="jump-card__arrow" aria-hidden="true">→</span>
+      </a>
       <a class="jump-card" href="wordquery-full.html">
         <span class="jump-card__icon" aria-hidden="true">📚</span>
         <span class="jump-card__body">
@@ -598,7 +607,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
         </span>
         <span class="jump-card__arrow" aria-hidden="true">→</span>
       </a>
-      <p class="about-note">这是本页唯一的外部链接；WordQuery 自身不发起任何网络请求。</p>
+      <p class="about-note">以上为相关工具入口；WordQuery 自身不发起任何网络请求。</p>
     </section>
 
     <div class="about-back">
