@@ -186,18 +186,29 @@ console.log(`[build-standalone] 解析 ${entries.length} 行有效词${badRows ?
 entries.sort((a, b) => a.score - b.score || (a.word.toLowerCase() < b.word.toLowerCase() ? -1 : a.word.toLowerCase() > b.word.toLowerCase() ? 1 : 0))
 const selected = entries.slice(0, LIMIT).map((e) => e.tuple)
 
-// 与参考项目同构：词库以 gzip(level 9) → base64 内嵌，运行时 atob + DecompressionStream 解码。
+// 词库按「核心索引 + 扩展字段分块」两段内嵌，均 gzip(level 9) → base64。
 // base64 仅含 A-Za-z0-9+/=，不会触发 </script> 或 HTML 实体转义问题。
-const dictJson = JSON.stringify(selected)
-const dictGzip = zlib.gzipSync(Buffer.from(dictJson, 'utf8'), { level: 9 })
-const dictB64 = dictGzip.toString('base64')
+// 核心索引按小写词升序，兼顾词形前缀局部性（gzip 更紧），同时保留原词频排名 ranks。
+const DETAIL_BLOCK_SIZE = 1000
+const ranked = selected.map((tuple, rank) => ({ tuple, rank }))
+ranked.sort((a, b) => {
+  const ka = a.tuple[0].toLowerCase(), kb = b.tuple[0].toLowerCase()
+  return ka < kb ? -1 : ka > kb ? 1 : a.rank - b.rank
+})
+const coreList = ranked.map(({ tuple, rank }) => [tuple[0], tuple[1], tuple[2], rank])
+const restList = ranked.map(({ tuple }) => [
+  tuple[3], tuple[4], tuple[5], tuple[6], tuple[7], tuple[8], tuple[9], tuple[10],
+])
 
-// 把完整 base64 串按字符等长切片：拼接后仍是同一个 base64 串，语义不变。
-// base64 字符集为 A-Za-z0-9+/=，不含 '<' 或 '&'，放在 script 数据块中绝无 </script> 风险。
-const partSize = Math.ceil(dictB64.length / PART_COUNT)
+const coreJson = JSON.stringify(coreList)
+const coreGzip = zlib.gzipSync(Buffer.from(coreJson, 'utf8'), { level: 9 })
+const coreB64 = coreGzip.toString('base64')
+
+// 核心索引按字符等长切片：拼接后仍是同一个 base64 串，语义不变。
+const partSize = Math.ceil(coreB64.length / PART_COUNT)
 const parts = []
-for (let off = 0; off < dictB64.length; off += partSize) {
-  parts.push(dictB64.slice(off, off + partSize))
+for (let off = 0; off < coreB64.length; off += partSize) {
+  parts.push(coreB64.slice(off, off + partSize))
 }
 const N = parts.length
 const lines = [
@@ -209,24 +220,44 @@ for (let i = 0; i < N; i++) {
 }
 const partsHtml = lines.join('\n')
 
+// 扩展字段按 1000 词分块 gzip，位于应用脚本之后，按需解码并缓存。
+const detailLines = []
+let restGzipBytes = 0
+for (let off = 0; off < restList.length; off += DETAIL_BLOCK_SIZE) {
+  const blockIdx = off / DETAIL_BLOCK_SIZE
+  const chunkJson = JSON.stringify(restList.slice(off, off + DETAIL_BLOCK_SIZE))
+  const gz = zlib.gzipSync(Buffer.from(chunkJson, 'utf8'), { level: 9 })
+  restGzipBytes += gz.length
+  detailLines.push(`<script type="text/plain" class="dict-detail" id="dict-detail-${blockIdx}">${gz.toString('base64')}</script>`)
+}
+const detailBlocks = Math.ceil(restList.length / DETAIL_BLOCK_SIZE)
+const blocksHtml = detailLines.join('\n')
+
 const template = fs.readFileSync(TEMPLATE, 'utf8')
-if (!template.includes(PLACEHOLDER)) throw new Error(`模板缺少占位符 ${PLACEHOLDER}`)
+const CODEC = fs.readFileSync(path.join(ROOT, 'scripts', 'es5-inflate.js'), 'utf8')
+for (const ph of [PLACEHOLDER, '__ES5_CODEC__', '__DETAIL_BLOCKS__', '__DICT_BLOCKS__']) {
+  if (!template.includes(ph)) throw new Error(`模板缺少占位符 ${ph}`)
+}
 if (/__DICT_B64__/.test(template)) throw new Error('模板仍使用旧的 __DICT_B64__ 占位符')
-const html = template.replace(PLACEHOLDER, () => partsHtml)
+const html = template
+  .replace('__ES5_CODEC__', () => CODEC)
+  .replace('__DETAIL_BLOCKS__', () => String(detailBlocks))
+  .replace(PLACEHOLDER, () => partsHtml)
+  .replace('__DICT_BLOCKS__', () => blocksHtml)
 fs.writeFileSync(OUT, html, 'utf8')
 
 const htmlBytes = Buffer.byteLength(html, 'utf8')
-const jsonBytes = Buffer.byteLength(dictJson, 'utf8')
 const htmlGzipBytes = zlib.gzipSync(Buffer.from(html, 'utf8'), { level: 9 }).length
 const avgPart = Math.round(parts.reduce((s, p) => s + p.length, 0) / N)
 console.log(
   `[build-standalone] 完成：入选 ${selected.length} 词，` +
-  `词库 JSON ${(jsonBytes / 1048576).toFixed(2)} MB → gzip ${(dictGzip.length / 1048576).toFixed(2)} MB → base64 ${(dictB64.length / 1048576).toFixed(2)} MB，` +
+  `核心 JSON ${(Buffer.byteLength(coreJson) / 1048576).toFixed(2)} MB → gzip ${(coreGzip.length / 1048576).toFixed(2)} MB → base64 ${(coreB64.length / 1048576).toFixed(2)} MB，` +
+  `扩展字段 ${detailBlocks} 块 gzip ${(restGzipBytes / 1048576).toFixed(2)} MB，` +
   `index.html ${(htmlBytes / 1048576).toFixed(2)} MB` +
   `（服务端 gzip 约 ${(htmlGzipBytes / 1048576).toFixed(2)} MB）`,
 )
 console.log(
-  `[build-standalone] 数据分片：${N} 片，每片 ${partSize} 字符（平均 ${avgPart} 字符 ≈ ${(avgPart / 1024).toFixed(1)} KB），` +
+  `[build-standalone] 核心分片：${N} 片，每片 ${partSize} 字符（平均 ${avgPart} 字符 ≈ ${(avgPart / 1024).toFixed(1)} KB），` +
   `首片 ${parts[0].length} / 末片 ${parts[N - 1].length} 字符；` +
   `最终 index.html ${htmlBytes.toLocaleString('en-US')} B`,
 )

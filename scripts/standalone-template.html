@@ -549,7 +549,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
       </div>
       <ul class="about-list">
         <li><strong>单文件 HTML</strong>：样式、脚本、词库全部内嵌，复制一个文件即可离线使用</li>
-        <li><strong>词库 gzip → base64 内嵌</strong>：打开页面时用 <strong>atob + DecompressionStream</strong> 在本地解码，结果只存在于当前页面内存</li>
+        <li><strong>词库 gzip → base64 内嵌</strong>：核心索引先行解码以便快速可查，扩展字段按需分块解码；优先使用原生 DecompressionStream，老浏览器自动回退纯 ES5 解压，结果只存在于当前页面内存</li>
         <li><strong>全程零网络请求</strong>：进入时的进度条反映页面本身的加载、本地解码与索引构建过程</li>
       </ul>
     </section>
@@ -586,20 +586,28 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
   </main>
 </div>
 
+<script>
+__ES5_CODEC__
+</script>
+
 __DICT_PARTS__
 <script>
 (function () {
   'use strict';
 
-  var FIELDS = ['word', 'phonetic', 'meaning', 'definition_en', 'collins', 'oxford', 'tag', 'bnc', 'frq', 'exchange', 'id'];
   var HISTORY_KEY = 'wordquery-history';
   var MAX_HISTORY = 50;
   var MAX_QUERY = 64;
   var MAX_CANDIDATES = 20;
+  var DETAIL_BLOCK_SIZE = 1000;
+  var DETAIL_BLOCKS = __DETAIL_BLOCKS__;
 
   var rawDict = [];
   var keys = [];
-  var byWord = new Map();
+  var ranks = null;
+  var byWord = {};
+  var detailReady = null;
+  var detailCache = new Array(DETAIL_BLOCKS);
 
   var form = document.getElementById('search-form');
   var row = document.getElementById('search-row');
@@ -639,33 +647,75 @@ __DICT_PARTS__
   }
 
   /**
-   * 与参考项目同构的本地解码链路：
-   * base64 → atob → Uint8Array → gzip 魔数校验 → DecompressionStream('gzip') → UTF-8 文本。
-   * 全程无网络请求，解码结果只存于当前页面内存。
+   * 核心索引（词形、音标、中文释义、词频排名）先行解码，使首屏可查时间最小化；
+   * 英文释义等扩展字段按 1000 词分块内嵌，按需解码并缓存，后台空闲预取。
+   * 全程无网络请求；__wqDecodeGzipB64 优先原生 DecompressionStream，缺失时回退纯 ES5 inflate。
    */
-  function decodeDict(b64) {
-    var bin = atob(b64);
-    var bytes = new Uint8Array(bin.length);
-    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    if (bytes.length < 2 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) {
-      throw new Error('内嵌词库不是有效的 gzip 数据');
+  function buildIndex(core) {
+    var n = core.length;
+    rawDict = new Array(n);
+    keys = new Array(n);
+    ranks = new Int32Array(n);
+    detailReady = new Uint8Array(n);
+    byWord = {};
+    for (var i = 0; i < n; i++) {
+      var c = core[i];
+      var k = String(c[0]).toLowerCase();
+      var t = [c[0], c[1], c[2], null, null, null, null, null, null, null, null];
+      rawDict[i] = t;
+      keys[i] = k;
+      ranks[i] = c[3];
+      var wk = 'w:' + k;
+      if (!Object.prototype.hasOwnProperty.call(byWord, wk)) byWord[wk] = i;
     }
-    var stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-    return new Response(stream).text();
+    document.getElementById('dict-badge').textContent = '离线词库 · ' + n.toLocaleString('zh-CN') + ' 词';
   }
 
-  // 按综合词频升序排列，数组下标即词频排名（越小越常用）。
-  function buildIndex(list) {
-    rawDict = list;
-    keys = new Array(list.length);
-    byWord = new Map();
-    for (var i = 0; i < list.length; i++) {
-      var t = list[i];
-      var k = String(t[0]).toLowerCase();
-      keys[i] = k;
-      if (!byWord.has(k)) byWord.set(k, t);
-    }
-    document.getElementById('dict-badge').textContent = '离线词库 · ' + list.length.toLocaleString('zh-CN') + ' 词';
+  function loadBlockSync(b) {
+    if (detailCache[b]) return detailCache[b];
+    var el = document.getElementById('dict-detail-' + b);
+    if (!el) return null;
+    var rows = JSON.parse(window.__wqDecodeGzipB64Sync(el.textContent));
+    detailCache[b] = rows;
+    return rows;
+  }
+
+  // 保证 rawDict[idx] 的 11 个字段齐备后再渲染卡片（同步，避免首查闪烁）
+  function getEntrySync(idx) {
+    var t = rawDict[idx];
+    if (!t || detailReady[idx]) return t;
+    var b = (idx / DETAIL_BLOCK_SIZE) | 0;
+    try {
+      var rows = loadBlockSync(b);
+      if (rows) {
+        var d = rows[idx - b * DETAIL_BLOCK_SIZE];
+        if (d) {
+          for (var k = 0; k < 8; k++) t[3 + k] = d[k];
+          t[10] = d[7];
+        }
+        detailReady[idx] = 1;
+      }
+    } catch (e) {}
+    return t;
+  }
+
+  function ensureTuple(t, cb) {
+    if (!t) { cb(null); return; }
+    var idx = byWord['w:' + String(t[0]).toLowerCase()];
+    cb(idx === undefined ? t : getEntrySync(idx));
+  }
+
+  function preloadDetails(next) {
+    if (next >= DETAIL_BLOCKS || !detailReady) return;
+    if (detailCache[next]) { preloadDetails(next + 1); return; }
+    var el = document.getElementById('dict-detail-' + next);
+    if (!el) { setTimeout(function () { preloadDetails(next); }, 10); return; }
+    window.__wqDecodeGzipB64(el.textContent, function (err, text) {
+      if (!err) {
+        try { detailCache[next] = JSON.parse(text); } catch (e) {}
+      }
+      setTimeout(function () { preloadDetails(next + 1); }, 0);
+    });
   }
 
   function esc(s) {
@@ -709,9 +759,15 @@ __DICT_PARTS__
   }
 
   function bigramsOf(q) {
-    var set = new Set();
-    for (var i = 0; i + 1 < q.length; i++) set.add(q.slice(i, i + 2));
-    return Array.from(set);
+    var seen = {}, out = [];
+    for (var i = 0; i + 1 < q.length; i++) {
+      var bg = q.slice(i, i + 2);
+      if (!Object.prototype.hasOwnProperty.call(seen, bg)) {
+        seen[bg] = 1;
+        out.push(bg);
+      }
+    }
+    return out;
   }
 
   /**
@@ -731,13 +787,13 @@ __DICT_PARTS__
       var w = keys[i], wl = w.length;
       var tier = 0, dist = 0, pref = 0, extra = 0, pos = -1;
 
-      if (w.startsWith(q)) {
+      if (w.indexOf(q) === 0) {
         tier = TierPrefix;
       } else {
         pos = w.indexOf(q);
         if (pos !== -1) {
           tier = TierSubstr;
-          extra = w.endsWith(q) ? 2 : (pos <= 2 ? 1 : 0);
+          extra = (w.slice(w.length - L) === q) ? 2 : (pos <= 2 ? 1 : 0);
         } else {
           if (Math.abs(wl - L) <= maxDist && bg.length > 0) {
             var matched = 0;
@@ -771,7 +827,7 @@ __DICT_PARTS__
       var wa = keys[a.i], wb = keys[b.i];
       if (a.tier === TierSubstr && wa.length !== wb.length) return wa.length - wb.length;
       if (a.dist !== b.dist) return a.dist - b.dist;
-      if (a.i !== b.i) return a.i - b.i;
+      if (a.i !== b.i) return ranks[a.i] - ranks[b.i];
       if (wa.length !== wb.length) return wa.length - wb.length;
       return wa < wb ? -1 : wa > wb ? 1 : 0;
     });
@@ -783,10 +839,19 @@ __DICT_PARTS__
 
   function kindLabel(t, q, L) {
     var w = String(t[0]).toLowerCase();
-    if (w.startsWith(q)) return '前缀';
+    if (w.indexOf(q) === 0) return '前缀';
     if (w.indexOf(q) !== -1) return '包含';
-    if (Math.abs(w.length - L) <= (L <= 5 ? 1 : 2) && editDistance(q, w, L <= 5 ? 1 : 2) <= (L <= 5 ? 1 : 2)) return '拼写相近';
+    var maxD = L <= 5 ? 1 : 2;
+    if (Math.abs(w.length - L) <= maxD && editDistance(q, w, maxD) <= maxD) return '拼写相近';
     return '词首相近';
+  }
+
+  function closestEl(node, cls) {
+    while (node && node.nodeType === 1) {
+      if (node.className && (' ' + node.className + ' ').indexOf(' ' + cls + ' ') !== -1) return node;
+      node = node.parentNode;
+    }
+    return null;
   }
 
   function badge(value, prefix) {
@@ -898,7 +963,8 @@ __DICT_PARTS__
     var nodes = candidateList.querySelectorAll('.candidate-item');
     for (var i = 0; i < nodes.length; i++) {
       var on = i === activeIndex;
-      nodes[i].classList.toggle('candidate-item--active', on);
+      if (on) nodes[i].classList.add('candidate-item--active');
+      else nodes[i].classList.remove('candidate-item--active');
       nodes[i].setAttribute('aria-selected', on ? 'true' : 'false');
     }
     var active = nodes[activeIndex];
@@ -978,6 +1044,12 @@ __DICT_PARTS__
   }
 
   /* ============ 查询流程 ============ */
+  function showFullCard(idx) {
+    var t = getEntrySync(idx);
+    showCard(t);
+    addHistory(String(t[0]));
+  }
+
   function doSearch(value) {
     var q = String(value == null ? '' : value).trim();
     setError('');
@@ -994,15 +1066,15 @@ __DICT_PARTS__
     lastQuery = q;
     input.value = q;
     try {
-      var exact = byWord.get(q.toLowerCase());
-      if (exact) {
+      var lq = q.toLowerCase();
+      var exact = byWord['w:' + lq];
+      if (exact !== undefined) {
         hideCandidates();
-        showCard(exact);
-        addHistory(String(exact[0]));
+        showFullCard(exact);
         return;
       }
-      var list = fuzzySearch(q.toLowerCase(), MAX_CANDIDATES);
-      renderCandidates(list, q.toLowerCase());
+      var list = fuzzySearch(lq, MAX_CANDIDATES);
+      renderCandidates(list, lq);
       if (list.length) showPickHint(q);
       else showNotFound(q);
     } catch (e) {
@@ -1016,12 +1088,14 @@ __DICT_PARTS__
     var q = input.value.trim();
     if (!q) { setError('请输入要查询的单词'); return; }
     if (q.length > MAX_QUERY) { setError('查询内容不能超过 ' + MAX_QUERY + ' 个字符'); return; }
-    if (!candidatesPanel.hidden && candidates.length && !byWord.has(q.toLowerCase())) {
+    if (!candidatesPanel.hidden && candidates.length && byWord['w:' + q.toLowerCase()] === undefined) {
       var picked = candidates[activeIndex >= 0 ? activeIndex : 0];
       hideCandidates();
-      showCard(picked);
-      input.value = String(picked[0]);
-      addHistory(String(picked[0]));
+      ensureTuple(picked, function (t) {
+        showCard(t);
+        input.value = String(t[0]);
+        addHistory(String(t[0]));
+      });
       return;
     }
     doSearch(q);
@@ -1041,9 +1115,10 @@ __DICT_PARTS__
       return;
     }
     try {
-      if (byWord.has(q)) {
+      var exact = byWord['w:' + q];
+      if (exact !== undefined) {
         hideCandidates();
-        showCard(byWord.get(q));
+        showCard(getEntrySync(exact));
         return;
       }
       var list = fuzzySearch(q, MAX_CANDIDATES);
@@ -1067,20 +1142,22 @@ __DICT_PARTS__
   });
 
   candidateList.addEventListener('click', function (e) {
-    var btn = e.target.closest('.candidate-item');
+    var btn = closestEl(e.target, 'candidate-item');
     if (!btn) return;
     var t = candidates[Number(btn.getAttribute('data-index'))];
     if (!t) return;
     hideCandidates();
     input.value = String(t[0]);
     setError('');
-    showCard(t);
-    addHistory(String(t[0]));
+    ensureTuple(t, function (full) {
+      showCard(full);
+      addHistory(String(full[0]));
+    });
     input.focus();
   });
 
   historyList.addEventListener('click', function (e) {
-    var wordBtn = e.target.closest('.history-item__word');
+    var wordBtn = closestEl(e.target, 'history-item__word');
     if (wordBtn) {
       var w = wordBtn.getAttribute('data-word');
       hideCandidates();
@@ -1088,7 +1165,7 @@ __DICT_PARTS__
       input.focus();
       return;
     }
-    var removeBtn = e.target.closest('.icon-btn');
+    var removeBtn = closestEl(e.target, 'icon-btn');
     if (removeBtn) {
       var target = removeBtn.getAttribute('data-remove');
       var kept = loadHistory().filter(function (x) { return x.w.toLowerCase() !== target.toLowerCase(); });
@@ -1109,7 +1186,7 @@ __DICT_PARTS__
     input.disabled = true;
     submitBtn.disabled = true;
 
-    // 收集所有数据片段，按文档顺序拼接回一个完整 base64 串。
+    // 收集核心索引片段，按文档顺序拼接回完整 base64 串。
     var parts = document.querySelectorAll('.dict-part');
     var total = parts.length;
     if (!total) {
@@ -1119,46 +1196,69 @@ __DICT_PARTS__
     var chunks = new Array(total);
     for (var p = 0; p < total; p++) chunks[p] = parts[p].textContent;
     var b64 = chunks.join('').trim();
+    if (!b64) {
+      showLoadError('内嵌词库为空，无法加载');
+      return;
+    }
 
-    // 延后一帧启动解码，让进度卡片（含各阶段文案）先完成绘制。
+    // 延后一帧启动解码，让进度卡片先完成绘制。
     setTimeout(function () {
-      if (typeof atob !== 'function' || typeof DecompressionStream !== 'function' ||
-          typeof Blob !== 'function' || typeof Response !== 'function') {
-        showLoadError('当前浏览器不支持解压词库，请升级到较新版本浏览器');
-        return;
-      }
-      if (!b64) {
-        showLoadError('内嵌词库为空，无法加载');
-        return;
-      }
       if (typeof window.__dictProgress === 'function') window.__dictProgress(total, total, 'decoding');
-      var text;
-      try {
-        text = decodeDict(b64);
-      } catch (e) {
-        showLoadError('当前浏览器不支持解压词库，请升级到较新版本浏览器');
-        return;
-      }
-      text.then(function (json) {
-        var list = JSON.parse(json);
-        if (!Array.isArray(list)) throw new Error('词库数据格式不正确');
-        if (typeof window.__dictProgress === 'function') window.__dictProgress(total, total, 'indexing');
-        buildIndex(list);
-        if (typeof window.__dictProgress === 'function') window.__dictProgress(total, total, 'ready');
-        if (typeof window.__dictReady === 'function') window.__dictReady();
-        input.disabled = false;
-        submitBtn.disabled = false;
-        showIdle();
-        input.focus();
-      }).catch(function (e) {
-        showLoadError('词库解码失败：' + (e && e.message ? e.message : '未知错误'));
+      window.__wqDecodeGzipB64(b64, function (err, json) {
+        if (err) {
+          showLoadError('词库解码失败：' + (err.message || '当前浏览器不支持解压词库'));
+          return;
+        }
+        try {
+          var list = JSON.parse(json);
+          if (!Array.isArray(list)) throw new Error('词库数据格式不正确');
+          if (typeof window.__dictProgress === 'function') window.__dictProgress(total, total, 'indexing');
+          buildIndex(list);
+          if (typeof window.__dictProgress === 'function') window.__dictProgress(total, total, 'ready');
+          if (typeof window.__dictReady === 'function') window.__dictReady();
+          input.disabled = false;
+          submitBtn.disabled = false;
+          showIdle();
+          input.focus();
+          preloadDetails(0);
+        } catch (e2) {
+          showLoadError('词库解码失败：' + (e2 && e2.message ? e2.message : '未知错误'));
+        }
       });
     }, 0);
   }
 
+  // 调试接口（只读，无网络请求）
+  window.__wordquery = {
+    get ready() { return !!detailReady; },
+    get count() { return rawDict.length; },
+    search: function (q, limit) {
+      var lq = String(q == null ? '' : q).trim().toLowerCase();
+      var idx = byWord['w:' + lq];
+      if (idx !== undefined) {
+        var r = rawDict[idx];
+        if (!detailReady[idx]) {
+          var b = (idx / DETAIL_BLOCK_SIZE) | 0;
+          var el = document.getElementById('dict-detail-' + b);
+          if (el) {
+            var rows = JSON.parse(window.__wqDecodeGzipB64Sync(el.textContent));
+            var d = rows[idx - b * DETAIL_BLOCK_SIZE];
+            for (var k = 0; k < 8; k++) r[3 + k] = d[k];
+            r[10] = d[7];
+            detailReady[idx] = 1;
+          }
+        }
+        return r;
+      }
+      return fuzzySearch(lq, limit || MAX_CANDIDATES);
+    }
+  };
+
   init();
 })();
 </script>
+
+__DICT_BLOCKS__
 <script>
 /* 轻量 hash 路由：#/ 查词、#/about 关于。只切换视图显隐，不干预词库加载与初始化流程。 */
 (function () {
@@ -1178,14 +1278,12 @@ __DICT_PARTS__
     if (viewSearch) viewSearch.hidden = about;
     if (viewAbout) viewAbout.hidden = !about;
     if (navSearch) {
-      navSearch.classList.toggle('app-nav__link--active', !about);
-      if (about) navSearch.removeAttribute('aria-current');
-      else navSearch.setAttribute('aria-current', 'page');
+      if (about) { navSearch.classList.remove('app-nav__link--active'); navSearch.removeAttribute('aria-current'); }
+      else { navSearch.classList.add('app-nav__link--active'); navSearch.setAttribute('aria-current', 'page'); }
     }
     if (navAbout) {
-      navAbout.classList.toggle('app-nav__link--active', about);
-      if (about) navAbout.setAttribute('aria-current', 'page');
-      else navAbout.removeAttribute('aria-current');
+      if (about) { navAbout.classList.add('app-nav__link--active'); navAbout.setAttribute('aria-current', 'page'); }
+      else { navAbout.classList.remove('app-nav__link--active'); navAbout.removeAttribute('aria-current'); }
     }
     if (restoreFocus && !about) {
       var input = document.getElementById('word-input');
