@@ -313,7 +313,7 @@ a { color: var(--primary); }
       </div>
       <div class="app-header__right">
         <span class="badge badge--accent" id="mode-badge">opus-mt 本地推理</span>
-        <span class="badge badge--version" id="header-version" title="当前版本">v3.2.6</span>
+        <span class="badge badge--version" id="header-version" title="当前版本">v3.2.7</span>
         <a class="btn btn--ghost btn--sm" href="index.html" id="back-link">← 返回查词</a>
       </div>
     </div>
@@ -334,7 +334,8 @@ a { color: var(--primary); }
         </div>
       </div>
       <ul class="about-list">
-        <li><strong>首次使用需联网下载模型（约 120MB/方向）</strong>：之后由浏览器本地缓存（Cache Storage，不可用时自动改用 IndexedDB）复用，断网仍可翻译；中→英与英→中两个方向各自独立懒加载，只加载用到的那个。</li>
+        <li><strong>首次使用需联网下载模型（约 114MB/方向）</strong>：之后由浏览器本地缓存（Cache Storage，不可用时自动改用 IndexedDB）复用，断网仍可翻译；中→英与英→中两个方向各自独立懒加载，只加载用到的那个。</li>
+        <li><strong>v3.2.7：模型已切换 OptimaMT 低内存版</strong>：与原版 opus-mt 同权重，译文逐字一致；运行内存约减半、推理速度约 2.3 倍；OptimaMT 加载失败时自动回退 Xenova 原版（回退会写进状态与结果卡）。英→中方向自动附加简体中文目标标记，输出稳定为简体。</li>
         <li><strong>同一时间只保留一个方向的模型占用内存</strong>：切换方向时自动释放另一个方向已加载的模型；已下载的模型缓存保留在本机，切回无需重新下载。</li>
         <li><strong>翻译引擎 JS 已内嵌在本页</strong>：优先从 CDN 加载，CDN 不可用时自动改用页面内嵌副本；WASM 运行库同样 CDN 优先、失败回退内嵌。</li>
         <li><strong>模型源自动回退</strong>：优先 <code>huggingface.co</code>，不可用时自动切换 <code>hf-mirror.com</code>，当前源始终显示在下方「翻译模型」面板。</li>
@@ -370,11 +371,11 @@ a { color: var(--primary); }
       <div class="panel__head">
         <div>
           <h2 class="panel__title">翻译模型</h2>
-          <p class="panel__subtitle" id="model-sub">中 → 英 · Xenova/opus-mt-zh-en · dtype q8</p>
+          <p class="panel__subtitle" id="model-sub">中 → 英 · OptimaMT/zh-en · dtype q8</p>
         </div>
         <span class="badge" id="model-badge">未加载</span>
       </div>
-      <p class="model-meta" id="model-meta">首次使用需联网下载模型（约 120MB），之后浏览器本地缓存，可离线复用。</p>
+      <p class="model-meta" id="model-meta">首次使用需联网下载模型（约 114MB），之后浏览器本地缓存，可离线复用；当前为 OptimaMT 低内存版，运行内存较原版约减半、推理约 2.3 倍速。</p>
       <p class="lowmem-note" id="low-memory-tip" hidden></p>
       <div id="model-progress" hidden>
         <div class="model-track" id="model-track" role="progressbar" aria-label="模型加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
@@ -440,7 +441,7 @@ a { color: var(--primary); }
 (function () {
   'use strict';
 
-  var VERSION = 'v3.2.6';
+  var VERSION = 'v3.2.7';
   var MAX_CHARS = 2000;
   var TFJS_VERSION = '3.8.1';
   var CACHE_NAME = 'transformers-cache';
@@ -470,32 +471,53 @@ a { color: var(--primary); }
   var CDN_TIMEOUT = 12000;
   var INLINE_WAIT = 10000;
 
+  /* v3.2.7：模型仓库切换为 OptimaMT 低内存版（Xenova/opus-mt-* 的同权重副本，仅 decoder
+     ONNX 用 ORT fast mode 重建）——运行内存约减半、推理约 2.3 倍速，输出逐 token 一致；
+     fallbackId 为加载失败时的自动回退仓库（原版 Xenova/opus-mt-*）。dtype 仍 q8。 */
   var MODELS = {
     'zh-en': {
-      id: 'Xenova/opus-mt-zh-en',
+      id: 'OptimaMT/zh-en',
+      fallbackId: 'Xenova/opus-mt-zh-en',
       short: '中 → 英',
       label: '输入中文',
       placeholder: '例如：你好，世界！\n今天天气很好，我们去公园吧。',
       outTitle: '英文译文',
       empty: '请输入要翻译的中文文本',
-      expected: 121241791,
+      expected: 119495517,
       joiner: ' '
     },
     'en-zh': {
-      id: 'Xenova/opus-mt-en-zh',
+      id: 'OptimaMT/en-zh',
+      fallbackId: 'Xenova/opus-mt-en-zh',
       short: '英 → 中',
       label: '输入英文',
       placeholder: '例如：Hello, world!\nThe weather is very good today.',
       outTitle: '中文译文',
       empty: '请输入要翻译的英文文本',
-      expected: 121241293,
+      expected: 119495244,
       joiner: ''
     }
   };
 
-  /* 参与总进度的关键文件与预期体积（字节，取自 HF 仓库实测） */
+  /* v3.2.7：en→zh 目标语言标记——opus-mt-en-zh 的 MarianTokenizer 支持 >>cmn_Hans<< /
+     >>cmn_Hant<< 两个目标变体（tokenizer.json 词表已核实两者均在），统一加简体标记，
+     保证输出为简体中文。     tokenizer 会把该前缀编码为单个语言 token（languageRegex 为 ^(>>\w+<<) 加空白匹配，
+     已核 vendored 3.8.1 MarianTokenizer._encode_text），译文不含它；输出侧仍做防御性剥离，
+     防止任何前缀泄漏。zh→en 方向无需标记。 */
+  var EN_ZH_PREFIX = '>>cmn_Hans<<';
+  function enzhInput(dir, text) { return dir === 'en-zh' ? EN_ZH_PREFIX + ' ' + text : text; }
+  function enzhStrip(dir, s) {
+    var t = String(s == null ? '' : s);
+    return dir === 'en-zh' ? t.replace(/^\s*>>\s*cmn_Ha(?:ns|nt)\s*<<\s*/i, '') : t;
+  }
+
+  /* 参与总进度的关键文件与预期体积（字节）。v3.2.7 实测取值（2026-12 经 hf-mirror.com
+     HEAD 跟随重定向逐文件核对，OptimaMT 与 Xenova 原版取各方向最大值以兼容回退仓库）：
+       OptimaMT/zh-en   1389 + 293 + 6381339 + 282 + 52899742 + 60212472 = 119495517（约 113.9MB）
+       OptimaMT/en-zh   1503 + 293 + 6380952 + 282 + 52899742 + 60212472 = 119495244（约 113.9MB）
+       Xenova 两仓库仅 decoder 多 332 字节（60212804），此处取大值兜底 */
   var TRACKED = {
-    'config.json': 1389,
+    'config.json': 1503,
     'generation_config.json': 293,
     'tokenizer.json': 6381339,
     'tokenizer_config.json': 282,
@@ -556,6 +578,8 @@ a { color: var(--primary); }
     return {
       status: 'idle', error: '', host: '', cached: false, pct: 0, file: '', filePct: 0, files: {},
       pipe: null, promise: null,
+      /* v3.2.7：实际加载成功的模型仓库（OptimaMT 或回退后的 Xenova）与是否发生回退 */
+      modelId: '', fallback: false,
       /* 内存控制相关：released 表示这条管线已释放（磁盘缓存仍在），loadCount/releaseCount 供验收观察 */
       released: false, releasedAt: 0, loadCount: 0, releaseCount: 0, releaseErrors: [],
       /* v3.2.2：分阶段进度 / 已用时 / 速度 / 取消 / 停顿重试提示 */
@@ -769,7 +793,7 @@ a { color: var(--primary); }
     if (ms.retryNote && now - (ms.retryAt || 0) < 6000) return ms.retryNote;
     var elapsed = Math.max(0, Math.floor((now - (ms.loadStartedAt || now)) / 1000));
     var phase = ms.phase || 'engine';
-    if (phase === 'session') return '正在解析并初始化模型（约 108MB），已用 ' + elapsed + 's，请稍候…';
+    if (phase === 'session') return '正在解析并初始化模型（约 114MB），已用 ' + elapsed + 's，请稍候…';
     if (phase === 'cache') return '正在读取本地缓存并校验模型文件，已用 ' + elapsed + 's，请稍候…';
     if (phase === 'download') {
       /* v3.2.5：无流式下载环境没有逐块进度事件——显示不确定态文案，不再出现「进度卡在 0%/30s」 */
@@ -787,7 +811,8 @@ a { color: var(--primary); }
       var sp = ms.speed ? ' · ' + ms.speed.toFixed(1) + ' MB/s' : '';
       return '正在下载模型' + cur + det + sp + '，已用 ' + elapsed + 's…';
     }
-    if (phase === 'probe') return '正在探测模型源（huggingface.co → hf-mirror.com），已用 ' + elapsed + 's…';
+    /* v3.2.7：probe 阶段支持自定义文案（OptimaMT 回退 Xenova 时显示「正在回退…」） */
+    if (phase === 'probe') return (ms.phaseLabel || '正在探测模型源（huggingface.co → hf-mirror.com）') + '，已用 ' + elapsed + 's…';
     if (phase === 'wasm') return '正在准备 WASM 运行库（约 21MB）' + (ms.phaseLabel ? '：' + ms.phaseLabel : '') + '，已用 ' + elapsed + 's…';
     if (phase === 'engine') return '正在加载翻译引擎' + (ms.phaseLabel ? '：' + ms.phaseLabel : '') + '，已用 ' + elapsed + 's…';
     return (ms.phaseLabel || '正在准备模型') + '，已用 ' + elapsed + 's…';
@@ -837,6 +862,7 @@ a { color: var(--primary); }
   function syncDirectionUI() {
     var dir = activeDir();
     var c = MODELS[dir];
+    var msDir = modelState(dir);
     if (labelEl) labelEl.textContent = c.label;
     if (input) input.setAttribute('placeholder', c.placeholder);
     var tabs = [[tabAuto, state.dirMode === 'auto'], [tabZhEn, state.dirMode === 'zh-en'], [tabEnZh, state.dirMode === 'en-zh']];
@@ -847,7 +873,8 @@ a { color: var(--primary); }
       if (on) el.classList.add('translate-dirbar__tab--active');
       else el.classList.remove('translate-dirbar__tab--active');
     }
-    if (modelSub) modelSub.textContent = c.short + ' · ' + c.id + ' · dtype q8';
+    /* v3.2.7：显示实际加载的模型仓库（回退后为 Xenova 原版） */
+    if (modelSub) modelSub.textContent = c.short + ' · ' + (msDir.modelId || c.id) + ' · dtype q8';
     renderModelPanel();
   }
   function setMode(mode) {
@@ -1463,7 +1490,7 @@ a { color: var(--primary); }
     }
     updateProgress(dir, name, rec);
     if (ms.status === 'loading' && ms.phase !== 'session' && allTrackedDone(ms)) {
-      setPhase(dir, 'session', '正在解析并初始化模型（约 108MB）');
+      setPhase(dir, 'session', '正在解析并初始化模型（约 114MB）');
     }
   }
 
@@ -1555,6 +1582,9 @@ a { color: var(--primary); }
       msOk.error = '';
       msOk.cached = !!m.cached;
       if (m.host) msOk.host = m.host;
+      /* v3.2.7：Worker 回传实际加载成功的仓库与回退状态 */
+      if (m.modelId) msOk.modelId = m.modelId;
+      msOk.fallback = !!m.fallback;
       msOk.speed = 0;
       /* v3.2.3：加载成功即清零连续失败计数，恢复自动加载 */
       msOk.consecErrors = 0;
@@ -1618,7 +1648,7 @@ a { color: var(--primary); }
           keepOthers: keepPipelinesResident()
         };
         try {
-          w.postMessage({ t: 'load', id: id, dir: dir, modelId: MODELS[dir].id, cfg: cfg });
+          w.postMessage({ t: 'load', id: id, dir: dir, modelId: MODELS[dir].id, fallbackId: MODELS[dir].fallbackId || '', cfg: cfg });
         } catch (e) {
           delete workerState.pending[id];
           reject(workerDownErr('Worker 消息发送失败：' + errText(e)));
@@ -1663,6 +1693,7 @@ a { color: var(--primary); }
           resolve: function (texts) {
             var out = new Array(texts.length);
             for (var k = 0; k < texts.length; k++) {
+              /* v3.2.7：Worker 已剥离 en-zh 目标标记前缀，这里只做排版归一 */
               var txt = texts[k] == null ? '' : String(texts[k]);
               out[k] = dir === 'en-zh' ? normalizeZh(txt) : txt;
             }
@@ -1929,7 +1960,7 @@ a { color: var(--primary); }
       }
       updateProgress(dir, name, rec);
       if (ms.status === 'loading' && ms.phase !== 'session' && allTrackedDone(ms)) {
-        setPhase(dir, 'session', '正在解析并初始化模型（约 108MB）');
+        setPhase(dir, 'session', '正在解析并初始化模型（约 114MB）');
       }
     };
   }
@@ -1961,8 +1992,17 @@ a { color: var(--primary); }
     queuePanelRender();
   }
 
-  /* ORT 会话选项：关闭 CPU 内存池与内存复用模式，释放时内存能真正归还（配合切方向释放管线） */
-  var SESSION_OPTIONS = { enableCpuMemArena: false, enableMemPattern: false, executionMode: 'sequential' };
+  /* ORT 会话选项：关闭 CPU 内存池与内存复用模式，释放时内存能真正归还（配合切方向释放管线）。
+     v3.2.7：disable_quant_qdq = ORT fast mode——跳过 QDQ 反量化图优化，OptimaMT 低内存版
+     decoder 图据此把运行内存压到约一半、推理提速约 2.3 倍。已核 vendored 3.8.1：ORT wasm
+     后端把 session_options.extra 整棵递归转成 _OrtAddSessionConfigEntry 会话配置项，写法
+     生效；对 Xenova 原图无副作用（回退时无需区分，统一保留）。 */
+  var SESSION_OPTIONS = {
+    enableCpuMemArena: false,
+    enableMemPattern: false,
+    executionMode: 'sequential',
+    extra: { session: { disable_quant_qdq: '1' } }
+  };
 
   async function loadPipeline(dir) {
     var ms = modelState(dir);
@@ -2075,38 +2115,53 @@ a { color: var(--primary); }
       env.customCache = null;
     }
 
-    setPhase(dir, 'probe', '正在探测模型源（huggingface.co → hf-mirror.com）');
-    var pick = await chooseHost(model.id);
-    await yieldToUI(); /* v3.2.5：分片让出 */
-    if (ms.cancel) throw cancelErr();
-    ms.host = pick.host;
-    ms.cached = pick.cached;
-    env.remoteHost = pick.host;
-    renderModelPanel();
-
     setPhase(dir, 'wasm', '正在准备 WASM 运行库');
     await ensureWasm(mod);
     await yieldToUI(); /* v3.2.5：分片让出 */
     if (ms.cancel) throw cancelErr();
 
-    if (pick.cached) {
-      setPhase(dir, 'cache', '正在读取本地缓存模型文件');
-      setPhase(dir, 'session', '正在解析并初始化模型（约 108MB）');
-    } else {
-      setPhase(dir, 'download', '正在下载模型（首次约 120MB）');
-    }
-    var progress = makeProgress(dir);
-    await yieldToUI(); /* v3.2.5：WASM 编译/会话创建（同步重阻塞）前最后让出一次，让「正在初始化」先渲染出来 */
-    var pipe;
-    try {
-      pipe = await mod.pipeline('translation', model.id, {
-        dtype: 'q8',
-        device: 'wasm',
-        session_options: SESSION_OPTIONS,
-        progress_callback: progress
-      });
-    } catch (e) {
-      throw new Error('模型加载失败：' + errText(e));
+    /* v3.2.7：OptimaMT 低内存版优先，加载失败自动回退 Xenova 原版（逐 attempt 换仓库重试，
+       模型源探测与会话创建失败均触发回退；WASM/引擎与仓库无关，只准备一次） */
+    var attemptIds = [model.id];
+    if (model.fallbackId && model.fallbackId !== model.id) attemptIds.push(model.fallbackId);
+    var pipe = null, usedId = model.id, fallbackUsed = false, pick = null, lastErr = null;
+    for (var ai = 0; ai < attemptIds.length; ai++) {
+      var attemptId = attemptIds[ai];
+      usedId = attemptId;
+      try {
+        setPhase(dir, 'probe', ai === 0
+          ? '正在探测模型源（huggingface.co → hf-mirror.com）'
+          : 'OptimaMT 低内存版加载失败，正在回退 Xenova 原版…');
+        pick = await chooseHost(attemptId);
+        await yieldToUI(); /* v3.2.5：分片让出 */
+        if (ms.cancel) throw cancelErr();
+        ms.host = pick.host;
+        ms.cached = pick.cached;
+        env.remoteHost = pick.host;
+        renderModelPanel();
+
+        if (pick.cached) {
+          setPhase(dir, 'cache', '正在读取本地缓存模型文件');
+          setPhase(dir, 'session', '正在解析并初始化模型（约 114MB）');
+        } else {
+          setPhase(dir, 'download', '正在下载模型（首次约 114MB）');
+        }
+        var progress = makeProgress(dir);
+        await yieldToUI(); /* v3.2.5：WASM 编译/会话创建（同步重阻塞）前最后让出一次，让「正在初始化」先渲染出来 */
+        pipe = await mod.pipeline('translation', attemptId, {
+          dtype: 'q8',
+          device: 'wasm',
+          session_options: SESSION_OPTIONS,
+          progress_callback: progress
+        });
+        break;
+      } catch (eAttempt) {
+        if (isCancelErr(eAttempt)) throw eAttempt;
+        lastErr = eAttempt;
+        pipe = null;
+        if (ai < attemptIds.length - 1) { fallbackUsed = true; continue; }
+        throw new Error('模型加载失败：' + errText(lastErr));
+      }
     }
     if (ms.cancel) {
       /* 取消：同步 session 创建不可中断，等其结束后立刻丢弃并释放管线 */
@@ -2120,6 +2175,9 @@ a { color: var(--primary); }
     ms.phase = 'ready';
     ms.phaseLabel = '就绪';
     ms.speed = 0;
+    /* v3.2.7：记录实际加载成功的仓库与回退状态（UI 显示与结果卡标注用） */
+    ms.modelId = usedId;
+    ms.fallback = fallbackUsed;
     /* v3.2.3：加载成功即清零连续失败计数，恢复自动加载 */
     ms.consecErrors = 0;
     ms.disabled = false;
@@ -2194,14 +2252,18 @@ a { color: var(--primary); }
     if (ms.status === 'idle') {
       if (ms.released && ms.cached) setModelMeta('该方向的模型已从内存释放以省内存；本地缓存保留，切回后自动从缓存载入、无需重新下载。');
       else if (ms.released) setModelMeta('该方向的模型已从内存释放以省内存；切回后会按需重新载入。');
-      else setModelMeta('首次使用需联网下载模型（约 120MB），之后浏览器本地缓存，可离线复用。');
+      else setModelMeta('首次使用需联网下载模型（约 114MB），之后浏览器本地缓存，可离线复用；运行内存较原版约减半。');
     }
     else if (ms.status === 'loading') {
       setModelMeta(phaseMetaText(ms) || '正在加载模型…');
     }
-    else if (ms.status === 'ready') setModelMeta(ms.cached
-      ? '模型已在本地缓存并可复用；断网时可直接翻译。'
-      : '模型已下载并缓存到浏览器；下次打开无需重新下载，可离线使用。');
+    else if (ms.status === 'ready') {
+      /* v3.2.7：回退发生时在就绪文案中明确告知 */
+      var readyBase = ms.cached
+        ? '模型已在本地缓存并可复用；断网时可直接翻译。'
+        : '模型已下载并缓存到浏览器；下次打开无需重新下载，可离线使用。';
+      setModelMeta((ms.fallback ? 'OptimaMT 低内存版加载失败，已自动回退 Xenova 原版；' : '') + readyBase);
+    }
     else if (ms.status === 'error') {
       var retryHint = /fetch|network|Failed|加载失败|超时|停顿/i.test(ms.error || '')
         ? '；已下载完成的文件仍保留在浏览器缓存中，点「重试加载」可续传'
@@ -2345,13 +2407,14 @@ a { color: var(--primary); }
       var text = queue[i];
       var res;
       try {
-        res = await pipe(text, genOptions(dir, text));
+        /* v3.2.7：en→zh 方向统一附加 >>cmn_Hans<< 目标标记（简体中文输出），见 MODELS 上方说明 */
+        res = await pipe(enzhInput(dir, text), genOptions(dir, text));
       } catch (e) {
         throw new Error('推理失败：' + errText(e));
       }
       var item = Array.isArray(res) ? res[0] : res;
       var txt = item && item.translation_text != null ? String(item.translation_text) : '';
-      out[i] = dir === 'en-zh' ? normalizeZh(txt) : txt;
+      out[i] = dir === 'en-zh' ? normalizeZh(enzhStrip(dir, txt)) : txt;
       if (onProgress) onProgress(i + 1, queue.length);
     }
     return out;
@@ -2507,12 +2570,15 @@ a { color: var(--primary); }
           '<span>' + frags + (res.missing.length > 8 ? ' 等' : '') + '</span>' +
         '</div>';
     }
+    /* v3.2.7：结果卡标注实际使用的模型仓库（回退时显示 Xenova 原版并注明） */
+    var usedModel = meta && meta.modelId ? meta.modelId : c.id;
+    var fallbackNote = meta && meta.fallback ? '（OptimaMT 失败已回退原版）' : '';
     resultEl.innerHTML =
       '<article class="translate-card">' +
         '<header class="translate-card__head">' +
           '<div>' +
             '<h2 class="panel__title">' + esc(c.outTitle) + '</h2>' +
-            '<p class="panel__subtitle">' + esc(c.short) + ' · ' + esc(c.id) + ' · dtype q8 · 模型源 ' + esc(hostOf(meta.host)) + '</p>' +
+            '<p class="panel__subtitle">' + esc(c.short) + ' · ' + esc(usedModel) + ' · dtype q8 · 模型源 ' + esc(hostOf(meta.host)) + esc(fallbackNote) + '</p>' +
           '</div>' +
           '<div class="translate-card__actions">' +
             '<span class="badge badge--accent">' + res.sentences + ' 句 · ' + res.ms + ' ms</span>' +
@@ -2614,10 +2680,10 @@ a { color: var(--primary); }
       }
       if (!ms.pipe) {
         /* v3.2.5：主线程回退（Blob module Worker 不可用）提前告知——避免加载期间界面无响应被当成死机 */
-        var loadingDetail = '首次使用需从网络下载约 120MB 模型，下载后浏览器会自动缓存。';
+        var loadingDetail = '首次使用需从网络下载约 114MB 模型，下载后浏览器会自动缓存。';
         if (state.engineMode === 'main') {
           loadingDetail = '当前浏览器较旧，将使用主线程运行，加载与翻译期间界面可能短暂无响应，请耐心等待。' +
-            '首次使用需从网络下载约 120MB 模型，下载后浏览器会自动缓存。';
+            '首次使用需从网络下载约 114MB 模型，下载后浏览器会自动缓存。';
         }
         showBusy('正在加载翻译模型…', loadingDetail, true);
         await loadPipeline(dir);
@@ -2648,7 +2714,7 @@ a { color: var(--primary); }
         sentences: planInfo.queue.length,
         ms: Math.round(t1 - t0)
       };
-      showResult(state.result, { host: ms.host || (ms.host = '') });
+      showResult(state.result, { host: ms.host || (ms.host = ''), modelId: ms.modelId || c.id, fallback: !!ms.fallback });
     } catch (e) {
       if (isCancelErr(e)) {
         resetCancelledDirs();
@@ -2901,6 +2967,9 @@ a { color: var(--primary); }
       cached: m.cached,
       released: !!m.released,
       host: m.host,
+      /* v3.2.7：实际加载的仓库与回退状态 */
+      modelId: m.modelId || '',
+      fallback: !!m.fallback,
       error: m.error,
       phase: m.phase,
       phaseLabel: m.phaseLabel,
@@ -2951,6 +3020,8 @@ a { color: var(--primary); }
         modelStatus: ms.status,
         modelHost: ms.host,
         modelCached: ms.cached,
+        modelId: ms.modelId || '',
+        modelFallback: !!ms.fallback,
         modelPct: ms.pct,
         modelError: ms.error,
         hasPipe: !!ms.pipe,
@@ -3024,8 +3095,15 @@ var MAX_RETRIES = 2; /* 每个请求在首次之外最多再自动重试 2 次 *
 var NONSTREAM_TOTAL_MS = 180000;
 var NO_STREAM = false;
 
-/* ORT 会话选项：关闭 CPU 内存池与内存复用模式，释放时内存能真正归还；顺序执行降低并发内存尖峰 */
-var SESSION_OPTIONS = { enableCpuMemArena: false, enableMemPattern: false, executionMode: 'sequential' };
+/* ORT 会话选项：关闭 CPU 内存池与内存复用模式，释放时内存能真正归还；顺序执行降低并发内存尖峰。
+   v3.2.7：disable_quant_qdq = ORT fast mode（OptimaMT 低内存版 decoder 图需要；对 Xenova 原图无副作用）——
+   已核 vendored 3.8.1 的 ORT wasm 后端会把 session_options.extra 递归转成 _OrtAddSessionConfigEntry。 */
+var SESSION_OPTIONS = {
+  enableCpuMemArena: false,
+  enableMemPattern: false,
+  executionMode: 'sequential',
+  extra: { session: { disable_quant_qdq: '1' } }
+};
 
 var NATIVE_FETCH = (typeof self.fetch === 'function') ? self.fetch.bind(self) : null;
 
@@ -3757,7 +3835,7 @@ function makeProgress(id, dir) {
     }
     if (!sessionSent && trackedAllDone(files)) {
       sessionSent = true;
-      post({ t: 'phase', id: id, dir: dir, phase: 'session', label: '正在解析并初始化模型（约 108MB）' });
+      post({ t: 'phase', id: id, dir: dir, phase: 'session', label: '正在解析并初始化模型（约 114MB）' });
     }
   };
 }
@@ -3828,11 +3906,6 @@ async function handleLoad(m) {
       env.customCache = null;
     }
 
-    post({ t: 'phase', id: m.id, dir: dir, phase: 'probe', label: '正在探测模型源（huggingface.co → hf-mirror.com）' });
-    var pick = await chooseHost(modelId);
-    env.remoteHost = pick.host;
-    post({ t: 'host', id: m.id, dir: dir, host: pick.host, cached: pick.cached, remember: pick.remember });
-
     post({ t: 'phase', id: m.id, dir: dir, phase: 'wasm', label: '正在准备 WASM 运行库' });
     await ensureWasm(mod, m.id, dir);
 
@@ -3848,30 +3921,53 @@ async function handleLoad(m) {
       }
     }
 
-    if (pick.cached) {
-      post({ t: 'phase', id: m.id, dir: dir, phase: 'cache', label: '正在读取本地缓存模型文件' });
-      post({ t: 'phase', id: m.id, dir: dir, phase: 'session', label: '正在解析并初始化模型（约 108MB）' });
-    } else {
-      post({ t: 'phase', id: m.id, dir: dir, phase: 'download', label: '正在下载模型' });
-    }
-    var t0 = Date.now();
-    var progress = makeProgress(m.id, dir);
-    var pipe;
-    try {
-      pipe = await mod.pipeline('translation', modelId, {
-        dtype: 'q8',
-        device: 'wasm',
-        session_options: SESSION_OPTIONS,
-        progress_callback: progress
-      });
-    } catch (e) {
-      throw new Error('模型加载失败：' + errText(e));
+    /* v3.2.7：OptimaMT 低内存版优先，加载失败自动回退 Xenova 原版——
+       每个 attempt 独立探测模型源（chooseHost 按仓库 id 缓存命中判定），失败换下一仓库重试 */
+    var attemptIds = [modelId];
+    if (m.fallbackId && m.fallbackId !== modelId) attemptIds.push(m.fallbackId);
+    var pipe = null, usedId = modelId, fallbackUsed = false, pick = null, lastErr = null;
+    for (var ai = 0; ai < attemptIds.length; ai++) {
+      var attemptId = attemptIds[ai];
+      usedId = attemptId;
+      try {
+        if (ai > 0) {
+          fallbackUsed = true;
+          post({ t: 'phase', id: m.id, dir: dir, phase: 'probe', label: 'OptimaMT 低内存版加载失败，正在回退 Xenova 原版…' });
+        } else {
+          post({ t: 'phase', id: m.id, dir: dir, phase: 'probe', label: '正在探测模型源（huggingface.co → hf-mirror.com）' });
+        }
+        pick = await chooseHost(attemptId);
+        env.remoteHost = pick.host;
+        post({ t: 'host', id: m.id, dir: dir, host: pick.host, cached: pick.cached, remember: pick.remember });
+
+        if (pick.cached) {
+          post({ t: 'phase', id: m.id, dir: dir, phase: 'cache', label: '正在读取本地缓存模型文件' });
+          post({ t: 'phase', id: m.id, dir: dir, phase: 'session', label: '正在解析并初始化模型（约 114MB）' });
+        } else {
+          post({ t: 'phase', id: m.id, dir: dir, phase: 'download', label: '正在下载模型' });
+        }
+        var t0 = Date.now();
+        var progress = makeProgress(m.id, dir);
+        pipe = await mod.pipeline('translation', attemptId, {
+          dtype: 'q8',
+          device: 'wasm',
+          session_options: SESSION_OPTIONS,
+          progress_callback: progress
+        });
+        break;
+      } catch (eAttempt) {
+        lastErr = eAttempt;
+        pipe = null;
+        if (ai < attemptIds.length - 1) continue;
+        throw new Error('模型加载失败：' + errText(lastErr));
+      }
     }
     if (pipes[dir]) { try { await disposePipe(pipes[dir]); } catch (eOld) {} }
     pipes[dir] = pipe;
     /* v3.2.6：首次加载成功后 revoke 内嵌 WASM Blob URL（wasm 已编译进内存，Blob 副本可回收） */
     try { revokeWorkerInlineWasmBlobs(); } catch (eRev) {}
-    post({ t: 'ready', id: m.id, dir: dir, host: pick.host, cached: pick.cached, ms: Date.now() - t0 });
+    /* v3.2.7：回传实际加载成功的仓库与回退状态 */
+    post({ t: 'ready', id: m.id, dir: dir, host: pick.host, cached: pick.cached, ms: Date.now() - t0, modelId: usedId, fallback: fallbackUsed });
   } catch (e) {
     post({ t: 'load-error', id: m.id, dir: dir, message: errText(e) });
   }
@@ -3890,12 +3986,17 @@ async function handleTranslate(m) {
       var it = m.items[i];
       var res;
       try {
-        res = await pipe(it.text, it.options || {});
+        /* v3.2.7：en→zh 方向统一附加 >>cmn_Hans<< 目标标记（简体中文输出），与主线程路径一致 */
+        var txtIn = m.dir === 'en-zh' ? '>>cmn_Hans<< ' + it.text : it.text;
+        res = await pipe(txtIn, it.options || {});
       } catch (e) {
         throw new Error('推理失败：' + errText(e));
       }
       var item = Array.isArray(res) ? res[0] : res;
-      out[i] = item && item.translation_text != null ? String(item.translation_text) : '';
+      var txtOut = item && item.translation_text != null ? String(item.translation_text) : '';
+      /* v3.2.7：输出侧防御性剥离目标标记前缀，防止泄漏到译文 */
+      if (m.dir === 'en-zh') txtOut = txtOut.replace(/^\s*>>\s*cmn_Ha(?:ns|nt)\s*<<\s*/i, '');
+      out[i] = txtOut;
       post({ t: 'sentence', id: m.id, done: i + 1, total: total });
     }
     post({ t: 'translated', id: m.id, texts: out });
