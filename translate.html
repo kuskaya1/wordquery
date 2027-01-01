@@ -267,6 +267,11 @@ a { color: var(--primary); }
   accent-color: var(--primary); cursor: pointer;
 }
 .resident-toggle__risk { margin-top: 8px; font-size: 12px; padding: 10px 12px; }
+/* ============ v3.2.6 自动释放开关与崩溃恢复提示条 ============ */
+.auto-release-note { margin-top: 8px; padding: 0 12px; }
+.crash-note { margin: 0 0 20px; }
+.crash-note .confirm-actions { justify-content: flex-start; margin-top: 10px; }
+.crash-note .confirm-actions .btn { margin-top: 0; }
 
 /* ============ Responsive ============ */
 @media (max-width: 720px) {
@@ -308,7 +313,7 @@ a { color: var(--primary); }
       </div>
       <div class="app-header__right">
         <span class="badge badge--accent" id="mode-badge">opus-mt 本地推理</span>
-        <span class="badge badge--version" id="header-version" title="当前版本">v3.2.5</span>
+        <span class="badge badge--version" id="header-version" title="当前版本">v3.2.6</span>
         <a class="btn btn--ghost btn--sm" href="index.html" id="back-link">← 返回查词</a>
       </div>
     </div>
@@ -391,6 +396,15 @@ a { color: var(--primary); }
         </label>
         <p class="lowmem-note resident-toggle__risk" id="resident-risk" hidden></p>
       </div>
+      <!-- v3.2.6：翻译完成后自动释放模型开关（内存受限设备推荐，优先级高于双管线常驻） -->
+      <div class="resident-toggle">
+        <label class="resident-toggle__label" for="auto-release-toggle">
+          <input type="checkbox" id="auto-release-toggle">
+          <span>翻译完成后自动释放模型（内存紧张设备推荐，下次翻译需几秒重新载入，不重新下载）</span>
+        </label>
+        <p class="about-note auto-release-note" id="auto-release-note">开启后每次翻译完成即把模型从内存释放，把内存峰值压到最低；模型已缓存在本机，下次翻译时从本地缓存秒级载入，无需重新下载。</p>
+        <p class="lowmem-note resident-toggle__risk" id="auto-release-resident-note" hidden></p>
+      </div>
       <div class="model-panel__grid">
         <span>运行模式：<b id="info-mode">Worker 线程</b></span>
         <span>引擎：<b id="info-engine">未加载</b></span>
@@ -399,6 +413,9 @@ a { color: var(--primary); }
         <span>本地缓存：<b id="info-cache">未检测</b></span>
       </div>
     </section>
+
+    <!-- v3.2.6：崩溃恢复提示条——上次模型加载中途页面崩溃（标记残留）时显示 -->
+    <div class="lowmem-note crash-note" id="crash-note" role="alert" hidden></div>
 
     <section class="result-card" id="translate-result" aria-live="polite" aria-label="译文"></section>
   </main>
@@ -415,12 +432,15 @@ a { color: var(--primary); }
  *   3. 模型加载：@huggingface/transformers pipeline('translation', model, { dtype:'q8' })
  *   4. 翻译：按「行 → 句」切分，分批送入模型，再按原段落/换行/空行拼回
  *   5. 内存控制：默认单管线——同一时间只保留当前方向一个推理管线，切换方向后释放旧方向（磁盘缓存保留）；
- *      用户可在模型面板开启「双管线常驻」（wq-neural-resident='1'），两方向同时驻留内存
+ *      用户可在模型面板开启「双管线常驻」（wq-neural-resident='1'），两方向同时驻留内存；
+ *      v3.2.6：强制 ORT 单线程；模型就绪即丢弃 JS 侧原始字节引用并 revoke 内嵌 WASM Blob；
+ *      可选「翻译完成后自动释放模型」（wq-neural-auto-release='1'，内存受限设备推荐）；
+ *      加载中标记（wq-neural-loading）用于感知「加载中途页面崩溃」并引导
  */
 (function () {
   'use strict';
 
-  var VERSION = 'v3.2.5';
+  var VERSION = 'v3.2.6';
   var MAX_CHARS = 2000;
   var TFJS_VERSION = '3.8.1';
   var CACHE_NAME = 'transformers-cache';
@@ -428,6 +448,8 @@ a { color: var(--primary); }
   var HOSTS_KEY = 'wq-neural-hosts';
   var LOWMEM_ACK_KEY = 'wq-neural-lowmem-ack';
   var RESIDENT_KEY = 'wq-neural-resident'; /* v3.2.4：双管线常驻自选开关（'1' = 常驻，缺省 = 单管线） */
+  var AUTO_RELEASE_KEY = 'wq-neural-auto-release'; /* v3.2.6：翻译完成后自动释放模型（'1' = 开启，默认关） */
+  var LOADING_MARK_KEY = 'wq-neural-loading'; /* v3.2.6：模型加载中标记——就绪/取消/失败即清除，只有加载中途崩溃才会残留 */
   var STALL_DEFAULT = 30000;
   /* v3.2.5：无流式下载环境（无 ReadableStream / fetch 响应无 body）的宽松总时长上限——
      该环境下没有逐块进度事件，30s 停顿计时器必然误判（取消+重试死循环、进度停在 30s），
@@ -613,6 +635,28 @@ a { color: var(--primary); }
   }
   function keepPipelinesResident() {
     return residentEnabled();
+  }
+  /* v3.2.6：翻译完成后自动释放模型（内存受限设备推荐）——
+     开启后每次翻译成功即释放全部方向管线（auto-release 优先级高于双管线常驻，见 maybeAutoRelease），
+     下次翻译从本地缓存（Cache Storage / IndexedDB）秒级载入，不重新下载。 */
+  function autoReleaseEnabled() {
+    try { return !!(LS && LS.getItem(AUTO_RELEASE_KEY) === '1'); } catch (e) { return false; }
+  }
+  /* v3.2.6：加载中标记（崩溃感知）。进入 loadPipeline 时写入；管线就绪、取消、加载失败、Worker 中断均清除——
+     只有「加载中途标签页崩溃/闪退（无法捕获）」才会残留，供下次打开本页时感知并引导 */
+  function setLoadingMark(dir) {
+    try { if (LS) LS.setItem(LOADING_MARK_KEY, String(dir || '') + '|' + Date.now()); } catch (e) {}
+  }
+  function clearLoadingMark() {
+    try { if (LS) LS.removeItem(LOADING_MARK_KEY); } catch (e) {}
+  }
+  function readLoadingMark() {
+    try {
+      var raw = LS ? LS.getItem(LOADING_MARK_KEY) : null;
+      if (!raw) return null;
+      var i = String(raw).indexOf('|');
+      return { dir: i > 0 ? String(raw).slice(0, i) : '', ts: Number(String(raw).slice(i + 1)) || 0 };
+    } catch (e) { return null; }
   }
   function errText(e) {
     if (!e) return '未知错误';
@@ -931,6 +975,11 @@ a { color: var(--primary); }
       var wasmBlob = new Blob([wasmBytes], { type: 'application/wasm' });
       var mjsUrl = URL.createObjectURL(mjsBlob);
       var wasmUrl = URL.createObjectURL(wasmBlob);
+      /* v3.2.6：记录内嵌 WASM 的 Blob URL——首次管线就绪后 revoke，释放 Blob 常驻持有的约 21MB 字节副本（见 revokeInlineWasmBlobs）。
+         新建 URL 时复位 blobsRevoked：Worker 内嵌模式就绪后主线程侧可能已被置真（Worker 消息同步了 mode），
+         Worker 崩溃回退主线程再走内嵌路径时需重新按新 URL 生效 */
+      state.wasm.inlineUrls = { mjs: mjsUrl, wasm: wasmUrl };
+      state.wasm.blobsRevoked = false;
       var wasm = onnxWasmEnv(mod);
       wasm.wasmPaths = { mjs: mjsUrl, wasm: wasmUrl };
       wasm.numThreads = 1;
@@ -944,6 +993,9 @@ a { color: var(--primary); }
 
   async function ensureWasm(mod) {
     var wasm = onnxWasmEnv(mod);
+    /* v3.2.6：强制 ORT 单线程（主线程路径）——无论环境如何显式置 1：
+       非安全上下文无 SharedArrayBuffer，多线程路径本就不可用；显式置 1 还能省掉线程栈分配，
+       压低加载期内存峰值。Worker 路径的 ensureWasm 同样置 1。 */
     wasm.numThreads = 1;
     if (state.wasm.mode) return wasm;
     /* 引擎来自 CDN：优先同源 CDN 的 WASM；探测失败则回退内嵌 */
@@ -959,6 +1011,32 @@ a { color: var(--primary); }
       }
     }
     return useInlineWasm(mod);
+  }
+
+  /* v3.2.6：内嵌 WASM 模式下首次模型加载成功即 revoke Blob URL——
+     ORT 运行库在首次会话创建时已把 wasm 编译进内存并按 JS 上下文缓存，后续创建会话不会重读该文件；
+     revoke 后 Blob（解压后约 21MB）才能被 GC 回收。万一后续 wasm 环境异常，
+     既有 wasm 错误重试路径（retryModel → location.reload）会整页恢复。 */
+  function revokeInlineWasmBlobs() {
+    if (state.wasm.mode !== 'inline' || state.wasm.blobsRevoked) return;
+    state.wasm.blobsRevoked = true;
+    var urls = state.wasm.inlineUrls;
+    if (!urls) return;
+    try { if (urls.wasm) URL.revokeObjectURL(urls.wasm); } catch (e) {}
+    try { if (urls.mjs) URL.revokeObjectURL(urls.mjs); } catch (e2) {}
+  }
+  /* v3.2.6：模型就绪后立即丢弃 JS 侧仍持有的原始字节引用——
+     权重此时已进入 WASM 堆，JS 侧的分文件进度视图（files）、当前文件字节计数（fileBytes）
+     只占内存不参与推理。核查记录：TRACKED 只存体积数字；idb customCache 的 put/get 副本
+     均为 Promise 链内临时引用、落盘后可回收；主线程内嵌 WASM 的 Blob 由上函数 revoke。
+     主线程与 Worker（t:'ready'）两条 ready 路径都会调用本函数。 */
+  function dropRawByteRefs(ms) {
+    ms.files = {};
+    ms.file = '';
+    ms.filePct = 0;
+    ms.fileBytes = null;
+    ms.speed = 0;
+    revokeInlineWasmBlobs();
   }
 
   function setWasmLabel(label) {
@@ -1481,6 +1559,9 @@ a { color: var(--primary); }
       /* v3.2.3：加载成功即清零连续失败计数，恢复自动加载 */
       msOk.consecErrors = 0;
       msOk.disabled = false;
+      /* v3.2.6：就绪即清加载标记，并丢弃 JS 侧原始字节引用（权重在 Worker 的 WASM 堆内） */
+      clearLoadingMark();
+      dropRawByteRefs(msOk);
       var pendOk = workerState.pending[m.id];
       if (pendOk) { delete workerState.pending[m.id]; pendOk.resolve(msOk.pipe); }
       renderModelPanel();
@@ -1613,6 +1694,8 @@ a { color: var(--primary); }
     if (!loadingDirs.length) return;
     state.cancelPending = true;
     for (var i = 0; i < loadingDirs.length; i++) modelState(loadingDirs[i]).cancel = true;
+    /* v3.2.6：取消路径清掉加载中标记（只有崩溃才残留） */
+    clearLoadingMark();
     if (state.engineMode === 'worker' && (workerState.worker || workerState.ready)) {
       shutdownWorker(cancelErr());
       for (var j = 0; j < loadingDirs.length; j++) {
@@ -1792,6 +1875,16 @@ a { color: var(--primary); }
     return withPipelineLock(function () { return releaseOtherPipelinesUnlocked(keep); });
   }
 
+  /* v3.2.6：翻译完成后自动释放（开关开启时由 doTranslate 的 finally 调用，仅翻译成功后触发）。
+     auto-release 优先级高于双管线常驻：开启后每次翻译完成即释放全部方向管线——
+     内存受限设备要的是「干净」，常驻开关不再让模型驻留内存；下次翻译从本地缓存秒级载入。
+     keepDir 传 null：releaseOtherPipelinesUnlocked 会连当前方向一并释放（复用 v3.2.3 的 dispose 链）。 */
+  function maybeAutoRelease(dir) {
+    if (!autoReleaseEnabled()) return;
+    if (!(state.result && state.result.dir === dir)) return; /* 仅翻译成功后释放 */
+    withPipelineLock(function () { return releaseOtherPipelinesUnlocked(null); });
+  }
+
   /* 进度回调极密集（每收到一个 chunk 一次），用 rAF 合并渲染 */
   var renderQueued = false;
   function queuePanelRender() {
@@ -1903,6 +1996,8 @@ a { color: var(--primary); }
       ms._sampleBytes = 0;
       state.cancelPending = false;
       ms.loadCount = (ms.loadCount || 0) + 1;
+      /* v3.2.6：写入加载中标记（崩溃感知）——就绪/取消/失败路径都会清除，只有加载中途崩溃才残留 */
+      setLoadingMark(dir);
       startLoadTicker();
       renderModelPanel();
 
@@ -1916,6 +2011,8 @@ a { color: var(--primary); }
       }, function () {});
 
       ms.promise.catch(function (e) {
+        /* v3.2.6：取消与失败路径都清掉加载中标记（只有崩溃才残留） */
+        clearLoadingMark();
         if (isCancelErr(e)) {
           ms.status = 'idle';
           ms.pipe = null;
@@ -2026,6 +2123,9 @@ a { color: var(--primary); }
     /* v3.2.3：加载成功即清零连续失败计数，恢复自动加载 */
     ms.consecErrors = 0;
     ms.disabled = false;
+    /* v3.2.6：就绪即清加载标记，并丢弃 JS 侧原始字节引用（权重已入 WASM 堆） */
+    clearLoadingMark();
+    dropRawByteRefs(ms);
     renderModelPanel();
     return pipe;
   }
@@ -2213,9 +2313,10 @@ a { color: var(--primary); }
   }
 
   /* ============ 推理 ============ */
-  /* 单句生成长度上限：384（原 512）。句长 > MAX_SENT 已被 splitSentences 切开，
-     384 足够覆盖正常句子，同时避免长句解码时注意力/KV 缓存的瞬时内存尖峰。 */
-  var MAX_NEW_TOKENS = 384;
+  /* 单句生成长度上限：256（v3.2.6 由 384 下调）。句长 > MAX_SENT 已被 splitSentences 切开，
+     256 足够覆盖 2000 字上限内的正常句子；下调同步降低解码期 KV 缓存/注意力缓冲的瞬时峰值内存
+     ——内存受限设备的崩溃常发生在生成期（峰值随 max_new_tokens 线性走高）。 */
+  var MAX_NEW_TOKENS = 256;
 
   function maxNewTokens(dir, text) {
     var base = dir === 'zh-en' ? Math.ceil(text.length * 1.6) + 16 : Math.ceil(text.length * 0.9) + 16;
@@ -2571,6 +2672,9 @@ a { color: var(--primary); }
       /* 翻译期间可能切过方向：默认单管线在本次结束后释放非当前方向的管线；
          用户开启「双管线常驻」时此调用零开销跳过（v3.2.4） */
       releaseStalePipelines();
+      /* v3.2.6：「翻译完成后自动释放」开关开启时，翻译成功后释放全部方向管线
+         （auto-release 优先级高于双管线常驻；失败/取消不触发） */
+      maybeAutoRelease(dir);
     }
   }
 
@@ -2674,9 +2778,65 @@ a { color: var(--primary); }
       if (LS) { if (on) LS.setItem(RESIDENT_KEY, '1'); else LS.removeItem(RESIDENT_KEY); }
     } catch (e) {}
     syncResidentToggleUI();
+    /* v3.2.6：与 auto-release 开关联动提示 */
+    syncToggleConflictNote();
     /* 开关变化立即收敛内存：关闭常驻后立刻释放非当前方向管线；开启时此调用零开销跳过 */
     releaseStalePipelines();
   });
+
+  /* ============ v3.2.6 翻译后自动释放开关 ============ */
+  var autoReleaseToggle = $('auto-release-toggle');
+  var autoReleaseResidentNote = $('auto-release-resident-note');
+  function syncAutoReleaseUI() {
+    if (autoReleaseToggle) autoReleaseToggle.checked = autoReleaseEnabled();
+    syncToggleConflictNote();
+  }
+  /* v3.2.6：auto-release 与双管线常驻同时开启时的联动提示——
+     auto-release 优先级更高：每次翻译完成后两个方向的模型都会被释放以清空内存，
+     双管线常驻只在本次翻译期间生效（内存受限设备要的是干净）。 */
+  function syncToggleConflictNote() {
+    if (!autoReleaseResidentNote) return;
+    var both = autoReleaseEnabled() && residentEnabled();
+    autoReleaseResidentNote.hidden = !both;
+    if (both) {
+      autoReleaseResidentNote.innerHTML =
+        '<strong>与「双管线常驻」同时开启</strong>' +
+        '「翻译后自动释放」优先级更高：每次翻译完成后两个方向的模型都会被释放以清空内存（下次翻译从本地缓存快速载入）；双管线常驻只在本次翻译期间生效。';
+    }
+  }
+  if (autoReleaseToggle) autoReleaseToggle.addEventListener('change', function () {
+    var on = !!autoReleaseToggle.checked;
+    try {
+      if (LS) { if (on) LS.setItem(AUTO_RELEASE_KEY, '1'); else LS.removeItem(AUTO_RELEASE_KEY); }
+    } catch (e) {}
+    syncAutoReleaseUI();
+  });
+
+  /* v3.2.6：崩溃恢复引导——上次模型加载中途页面崩溃（wq-neural-loading 标记残留）时显示，
+     一键开启「翻译后自动释放」，或引导改用离线词典翻译 */
+  function showCrashRecovery(info) {
+    var el = $('crash-note');
+    if (!el) return;
+    var dirText = info && info.dir === 'en-zh' ? '英 → 中' : (info && info.dir === 'zh-en' ? '中 → 英' : '模型');
+    el.innerHTML =
+      '<strong>上次' + esc(dirText) + '加载中途页面崩溃</strong>' +
+      '这多为设备内存不足所致（模型加载峰值约 150–250MB）。建议开启「翻译完成后自动释放模型」以降低内存占用，' +
+      '或改用<a href="index.html#/translate">离线词典翻译</a>（index.html#/translate）。' +
+      '<div class="confirm-actions">' +
+        '<button class="btn btn--primary btn--sm" type="button" id="crash-enable-auto-release">一键开启自动释放</button>' +
+        '<button class="btn btn--ghost btn--sm" type="button" id="crash-dismiss">知道了</button>' +
+      '</div>';
+    el.hidden = false;
+    var enableBtn = document.getElementById('crash-enable-auto-release');
+    if (enableBtn) enableBtn.addEventListener('click', function () {
+      try { if (LS) LS.setItem(AUTO_RELEASE_KEY, '1'); } catch (e) {}
+      syncAutoReleaseUI();
+      el.hidden = true;
+      setModelMeta('已开启「翻译完成后自动释放模型」：每次翻译完成后自动释放模型内存，下次翻译从本地缓存快速载入、无需重新下载。');
+    });
+    var dismissBtn = document.getElementById('crash-dismiss');
+    if (dismissBtn) dismissBtn.addEventListener('click', function () { el.hidden = true; });
+  }
 
   /* 运行环境自检：WebAssembly 缺失时明确提示；无任何本地缓存时告知每次需联网；小内存设备给出改道提示 */
   function checkEnv() {
@@ -2724,6 +2884,12 @@ a { color: var(--primary); }
   showIdle();
   renderModelPanel();
   syncResidentToggleUI();
+  syncAutoReleaseUI();
+  /* v3.2.6：崩溃感知——读到上次加载中途崩溃残留的标记则提示引导，并立即清除
+     （本次会话进入加载时会重写自己的标记；正常取消/失败路径不会再残留） */
+  var crashMarkInfo = readLoadingMark();
+  clearLoadingMark();
+  if (crashMarkInfo) showCrashRecovery(crashMarkInfo);
   checkEnv();
 
   /* 调试接口（自动化验收用） */
@@ -2803,6 +2969,8 @@ a { color: var(--primary); }
         deviceMemory: deviceMemoryGB(),
         /* v3.2.4：双管线常驻开关当前状态（默认 false = 强制单管线） */
         residentToggle: residentEnabled(),
+        /* v3.2.6：翻译完成后自动释放模型开关当前状态（默认 false） */
+        autoRelease: autoReleaseEnabled(),
         models: { 'zh-en': publicModelState('zh-en'), 'en-zh': publicModelState('en-zh') },
         result: state.result ? { dir: state.result.dir, text: state.result.text, sentences: state.result.sentences, ms: state.result.ms } : null
       };
@@ -3496,6 +3664,7 @@ async function ensureLib(id, dir) {
 
 async function ensureWasm(mod, id, dir) {
   var wasm = onnxWasmEnv(mod);
+  /* v3.2.6：强制 ORT 单线程（Worker 路径）——同主线程：显式置 1，省掉线程栈分配、压低内存峰值 */
   wasm.numThreads = 1;
   if (wasmState.mode && wasmState.paths) {
     wasm.wasmPaths = wasmState.paths;
@@ -3532,6 +3701,8 @@ async function ensureWasm(mod, id, dir) {
   mjsBlob = null;
   var wasmUrl = URL.createObjectURL(wasmBlob);
   wasmBlob = null;
+  /* v3.2.6：记录内嵌 WASM Blob URL——首次管线就绪后 revoke（约 21MB 字节副本可回收） */
+  wasmState.urls = { mjs: mjsUrl, wasm: wasmUrl };
   wasmState.paths = { mjs: mjsUrl, wasm: wasmUrl };
   wasm.wasmPaths = wasmState.paths;
   wasmState.mode = 'inline';
@@ -3589,6 +3760,16 @@ function makeProgress(id, dir) {
       post({ t: 'phase', id: id, dir: dir, phase: 'session', label: '正在解析并初始化模型（约 108MB）' });
     }
   };
+}
+
+/* v3.2.6：内嵌 WASM 模式下首次管线就绪后 revoke Blob URL（同主线程 revokeInlineWasmBlobs 的理由） */
+function revokeWorkerInlineWasmBlobs() {
+  if (wasmState.mode !== 'inline' || wasmState.blobsRevoked) return;
+  wasmState.blobsRevoked = true;
+  var urls = wasmState.urls;
+  if (!urls) return;
+  try { if (urls.wasm) URL.revokeObjectURL(urls.wasm); } catch (e) {}
+  try { if (urls.mjs) URL.revokeObjectURL(urls.mjs); } catch (e2) {}
 }
 
 /* ============ 管线 ============ */
@@ -3688,6 +3869,8 @@ async function handleLoad(m) {
     }
     if (pipes[dir]) { try { await disposePipe(pipes[dir]); } catch (eOld) {} }
     pipes[dir] = pipe;
+    /* v3.2.6：首次加载成功后 revoke 内嵌 WASM Blob URL（wasm 已编译进内存，Blob 副本可回收） */
+    try { revokeWorkerInlineWasmBlobs(); } catch (eRev) {}
     post({ t: 'ready', id: m.id, dir: dir, host: pick.host, cached: pick.cached, ms: Date.now() - t0 });
   } catch (e) {
     post({ t: 'load-error', id: m.id, dir: dir, message: errText(e) });
