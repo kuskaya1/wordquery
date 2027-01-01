@@ -209,6 +209,12 @@ a { color: var(--primary); }
 }
 .translate-notice strong { display: block; color: var(--accent); margin-bottom: 4px; }
 .translate-notice span { color: var(--muted); overflow-wrap: anywhere; }
+.lowmem-note {
+  margin-top: 14px; padding: 12px 14px; border-radius: var(--radius-sm);
+  background: var(--danger-soft); border: 1px solid var(--border);
+  color: var(--text); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere;
+}
+.lowmem-note strong { display: block; color: var(--danger); margin-bottom: 4px; }
 
 /* ============ States ============ */
 .state-panel { text-align: center; padding: 44px 20px; }
@@ -282,7 +288,7 @@ a { color: var(--primary); }
       </div>
       <div class="app-header__right">
         <span class="badge badge--accent" id="mode-badge">opus-mt 本地推理</span>
-        <span class="badge badge--version" id="header-version" title="当前版本">v3.2.0</span>
+        <span class="badge badge--version" id="header-version" title="当前版本">v3.2.1</span>
         <a class="btn btn--ghost btn--sm" href="index.html" id="back-link">← 返回查词</a>
       </div>
     </div>
@@ -304,6 +310,7 @@ a { color: var(--primary); }
       </div>
       <ul class="about-list">
         <li><strong>首次使用需联网下载模型（约 120MB/方向）</strong>：之后由浏览器本地缓存（Cache Storage，不可用时自动改用 IndexedDB）复用，断网仍可翻译；中→英与英→中两个方向各自独立懒加载，只加载用到的那个。</li>
+        <li><strong>同一时间只保留一个方向的模型占用内存</strong>：切换方向时自动释放另一个方向已加载的模型；已下载的模型缓存保留在本机，切回无需重新下载。</li>
         <li><strong>翻译引擎 JS 已内嵌在本页</strong>：优先从 CDN 加载，CDN 不可用时自动改用页面内嵌副本；WASM 运行库同样 CDN 优先、失败回退内嵌。</li>
         <li><strong>模型源自动回退</strong>：优先 <code>huggingface.co</code>，不可用时自动切换 <code>hf-mirror.com</code>，当前源始终显示在下方「翻译模型」面板。</li>
         <li><strong>本页只做翻译</strong>：不加载 index.html 的内嵌词库，不写入查词历史，也不收集任何输入内容。</li>
@@ -343,6 +350,7 @@ a { color: var(--primary); }
         <span class="badge" id="model-badge">未加载</span>
       </div>
       <p class="model-meta" id="model-meta">首次使用需联网下载模型（约 120MB），之后浏览器本地缓存，可离线复用。</p>
+      <p class="lowmem-note" id="low-memory-tip" hidden></p>
       <div id="model-progress" hidden>
         <div class="model-track" id="model-track" role="progressbar" aria-label="模型加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
           <div class="model-fill" id="model-fill"></div>
@@ -377,11 +385,12 @@ a { color: var(--primary); }
  *   2. 模型源探测：huggingface.co → hf-mirror.com（本地已缓存则直接复用，不再探测）
  *   3. 模型加载：@huggingface/transformers pipeline('translation', model, { dtype:'q8' })
  *   4. 翻译：按「行 → 句」切分，分批送入模型，再按原段落/换行/空行拼回
+ *   5. 内存控制：同一时间只保留一个方向的推理管线，切方向/加载另一方向前释放旧管线（磁盘缓存保留）
  */
 (function () {
   'use strict';
 
-  var VERSION = 'v3.2.0';
+  var VERSION = 'v3.2.1';
   var MAX_CHARS = 2000;
   var TFJS_VERSION = '3.8.1';
   var CACHE_NAME = 'transformers-cache';
@@ -456,6 +465,7 @@ a { color: var(--primary); }
   var modelFile = $('model-file');
   var modelPct = $('model-pct');
   var modelRetry = $('model-retry');
+  var lowMemTip = $('low-memory-tip');
   var infoEngine = $('info-engine');
   var infoWasm = $('info-wasm');
   var infoHost = $('info-host');
@@ -466,6 +476,7 @@ a { color: var(--primary); }
     dirMode: 'auto',            /* auto | zh-en | en-zh */
     detected: 'zh-en',
     busy: false,
+    lowMemory: false,           /* 小内存设备（navigator.deviceMemory <= 2）时给出提示 */
     lib: { status: 'idle', source: null, cdnBase: null, label: '' },
     wasm: { mode: null, label: '' },
     model: {
@@ -476,7 +487,12 @@ a { color: var(--primary); }
   };
 
   function newModelState() {
-    return { status: 'idle', error: '', host: '', cached: false, pct: 0, file: '', filePct: 0, files: {}, pipe: null, promise: null };
+    return {
+      status: 'idle', error: '', host: '', cached: false, pct: 0, file: '', filePct: 0, files: {},
+      pipe: null, promise: null,
+      /* 内存控制相关：released 表示这条管线已释放（磁盘缓存仍在），loadCount/releaseCount 供验收观察 */
+      released: false, releasedAt: 0, loadCount: 0, releaseCount: 0, releaseErrors: []
+    };
   }
 
   var libPromise = null;
@@ -505,6 +521,18 @@ a { color: var(--primary); }
     try { return new URL(url).host; } catch (e) { return String(url).replace(/^https?:\/\//, '').split('/')[0]; }
   }
   function fmtMB(bytes) { return (bytes / 1048576).toFixed(1) + ' MB'; }
+  /* 设备内存（GB，粗略值）：仅 Chromium 系提供 navigator.deviceMemory，其它环境返回 0 表示未知 */
+  function deviceMemoryGB() {
+    try {
+      var dm = navigator && navigator.deviceMemory;
+      var n = Number(dm);
+      return (dm != null && isFinite(n) && n > 0) ? n : 0;
+    } catch (e) { return 0; }
+  }
+  function isLowMemory() {
+    var gb = deviceMemoryGB();
+    return gb > 0 && gb <= 2;
+  }
   function errText(e) {
     if (!e) return '未知错误';
     if (typeof e === 'string') return e;
@@ -562,6 +590,8 @@ a { color: var(--primary); }
     state.dirMode = mode;
     if (mode === 'auto') state.detected = detectDir(input ? input.value : '');
     syncDirectionUI();
+    /* 方向切换：翻译空闲时释放另一方向的管线（翻译进行中则等本次结束再释放） */
+    releaseStalePipelines();
   }
 
   /* ============ 错误 / 计数 ============ */
@@ -941,6 +971,115 @@ a { color: var(--primary); }
   /* ============ 模型加载 ============ */
   function modelState(dir) { return state.model[dir]; }
 
+  /* ---------- 内存控制：同一时间只保留一个方向的推理管线 ----------
+     两个方向的 opus-mt 各占数百 MB 内存，两个都常驻容易在小内存设备上被回收/闪退。
+     策略：
+       1. 建立新方向管线前先释放另一方向（若另一方向正在加载则先等它结束）；
+       2. 切换方向（页签 / 互换 / 自动识别）且当前不忙时异步释放非当前方向；
+       3. 释放只丢内存里的管线，磁盘缓存（Cache Storage / IndexedDB）保留，切回直接命中缓存；
+       4. 释放失败（dispose 不存在或抛错）只记录，不影响翻译与 UI。
+     「释放 / 建立加载」的关键区用一条 Promise 链串行化，避免两个方向同时进入内存。 */
+  var pipelineLock = Promise.resolve();
+  function withPipelineLock(fn) {
+    var run = pipelineLock.then(fn, fn);
+    pipelineLock = run.then(function () {}, function () {});
+    return run;
+  }
+
+  function noteReleaseError(ms, label, e) {
+    ms.releaseErrors.push(label + ': ' + errText(e));
+    if (ms.releaseErrors.length > 4) ms.releaseErrors.shift();
+  }
+
+  /* 释放某方向的管线（调用方须持有 pipelineLock）。返回是否成功调用到底层 dispose。 */
+  async function releasePipelineUnlocked(dir) {
+    var ms = modelState(dir);
+    /* 正在加载：先等它落定（成功则拿到 pipe 再释放；失败则无实体可释放） */
+    if (ms.promise) { try { await ms.promise; } catch (e) {} }
+    var pipe = ms.pipe;
+    if (!pipe) {
+      ms.promise = null;
+      if (ms.status === 'loading') ms.status = 'idle';
+      renderModelPanel();
+      return false;
+    }
+    var disposed = false;
+    try {
+      if (typeof pipe.dispose === 'function') { await pipe.dispose(); disposed = true; }
+    } catch (e1) { noteReleaseError(ms, 'pipe.dispose', e1); }
+    if (!disposed) {
+      try {
+        if (pipe.model && typeof pipe.model.dispose === 'function') { await pipe.model.dispose(); disposed = true; }
+      } catch (e2) { noteReleaseError(ms, 'model.dispose', e2); }
+    }
+    if (!disposed) {
+      try {
+        var sessions = pipe.model && pipe.model.sessions;
+        if (sessions) {
+          for (var k in sessions) {
+            if (!Object.prototype.hasOwnProperty.call(sessions, k)) continue;
+            var h = sessions[k] && sessions[k].handler;
+            if (h && typeof h.dispose === 'function') { await h.dispose(); disposed = true; }
+          }
+        }
+      } catch (e3) { noteReleaseError(ms, 'handler.dispose', e3); }
+    }
+    try {
+      if (pipe.tokenizer && typeof pipe.tokenizer.dispose === 'function') await pipe.tokenizer.dispose();
+    } catch (e4) { noteReleaseError(ms, 'tokenizer.dispose', e4); }
+    /* 管线能建成说明模型文件已完整取到；只要本环境有本地缓存（Cache Storage / IndexedDB），
+       它们就已经落盘，释放后「已缓存」的展示与切回时的缓存命中才对得上。 */
+    if (!ms.cached && (hasCacheApi() || hasIdb())) ms.cached = true;
+    /* 断引用：让管线、模型、tokenizer 与已下载的权重缓冲区可被 GC 回收；磁盘缓存不动 */
+    pipe = null;
+    ms.pipe = null;
+    ms.promise = null;
+    ms.status = 'idle';
+    ms.pct = 0;
+    ms.files = {};
+    ms.file = '';
+    ms.filePct = 0;
+    ms.fileBytes = null;
+    ms.error = '';
+    ms.released = true;
+    ms.releasedAt = Date.now();
+    ms.releaseCount = (ms.releaseCount || 0) + 1;
+    renderModelPanel();
+    return disposed;
+  }
+
+  /* 释放除 keepDir 以外所有方向已加载的管线（调用方须持有 pipelineLock） */
+  async function releaseOtherPipelinesUnlocked(keepDir) {
+    var released = [];
+    for (var d in state.model) {
+      if (!Object.prototype.hasOwnProperty.call(state.model, d)) continue;
+      if (d === keepDir) continue;
+      var ms = state.model[d];
+      if (!ms.pipe && !ms.promise) continue;
+      await releasePipelineUnlocked(d);
+      if (ms.released) released.push(d);
+    }
+    return released;
+  }
+
+  function releasePipeline(dir) {
+    var d = dir || activeDir();
+    return withPipelineLock(function () { return releasePipelineUnlocked(d); });
+  }
+
+  /* 方向变化后调用：busy 期间不释放（等 doTranslate 结束再调）；没有多余管线时零开销 */
+  function releaseStalePipelines() {
+    if (state.busy) return Promise.resolve(null);
+    var keep = activeDir();
+    var needRelease = false;
+    for (var d in state.model) {
+      if (!Object.prototype.hasOwnProperty.call(state.model, d)) continue;
+      if (d !== keep && state.model[d].pipe) { needRelease = true; break; }
+    }
+    if (!needRelease) return Promise.resolve(null);
+    return withPipelineLock(function () { return releaseOtherPipelinesUnlocked(keep); });
+  }
+
   /* 进度回调极密集（每收到一个 chunk 一次），用 rAF 合并渲染 */
   var renderQueued = false;
   function queuePanelRender() {
@@ -993,74 +1132,95 @@ a { color: var(--primary); }
     queuePanelRender();
   }
 
+  /* ORT 会话选项：关闭 CPU 内存池与内存复用模式，释放时内存能真正归还（配合切方向释放管线） */
+  var SESSION_OPTIONS = { enableCpuMemArena: false, enableMemPattern: false };
+
   async function loadPipeline(dir) {
-    var model = MODELS[dir];
     var ms = modelState(dir);
     if (ms.pipe) return ms.pipe;
     if (ms.promise) return ms.promise;
 
-    ms.status = 'loading';
-    ms.error = '';
-    ms.pct = 0;
-    ms.files = {};
-    renderModelPanel();
+    /* 关键区串行：释放另一方向 → 建立本方向加载 promise。锁只在关键区内持有，
+       不等模型下载完成，避免长时间占锁。 */
+    var started = await withPipelineLock(async function () {
+      if (ms.pipe) return { pipe: ms.pipe };
+      if (ms.promise) return { pending: ms.promise };
 
-    ms.promise = (async function () {
-      var mod = await ensureLib();
-      var env = mod.env;
-      env.allowRemoteModels = true;
-      env.allowLocalModels = false;
-      /* 优先原生 Cache Storage；非安全上下文等不可用场景回退 IndexedDB 自定义缓存 */
-      if (hasCacheApi()) {
-        env.useBrowserCache = true;
-        env.useCustomCache = false;
-        env.customCache = null;
-      } else if (hasIdb()) {
-        env.useBrowserCache = false;
-        env.useCustomCache = true;
-        env.customCache = makeIdbCache();
-      } else {
-        env.useBrowserCache = false;
-        env.useCustomCache = false;
-        env.customCache = null;
-      }
+      /* 先释放另一方向（若它正在加载，releasePipelineUnlocked 会先等它落定），
+         避免两套模型同时在内存里 */
+      await releaseOtherPipelinesUnlocked(dir);
 
-      setModelMeta('正在确定模型源（huggingface.co → hf-mirror.com）…');
-      var pick = await chooseHost(model.id);
-      ms.host = pick.host;
-      ms.cached = pick.cached;
-      env.remoteHost = pick.host;
+      ms.status = 'loading';
+      ms.error = '';
+      ms.pct = 0;
+      ms.files = {};
+      ms.released = false;
+      ms.loadCount = (ms.loadCount || 0) + 1;
       renderModelPanel();
 
-      await ensureWasm(mod);
+      ms.promise = (async function () {
+        var model = MODELS[dir];
+        var mod = await ensureLib();
+        var env = mod.env;
+        env.allowRemoteModels = true;
+        env.allowLocalModels = false;
+        /* 优先原生 Cache Storage；非安全上下文等不可用场景回退 IndexedDB 自定义缓存 */
+        if (hasCacheApi()) {
+          env.useBrowserCache = true;
+          env.useCustomCache = false;
+          env.customCache = null;
+        } else if (hasIdb()) {
+          env.useBrowserCache = false;
+          env.useCustomCache = true;
+          env.customCache = makeIdbCache();
+        } else {
+          env.useBrowserCache = false;
+          env.useCustomCache = false;
+          env.customCache = null;
+        }
 
-      setModelMeta('正在加载模型 ' + model.id + '（dtype q8，首次约 120MB，请保持联网）…');
-      var progress = makeProgress(dir);
-      var pipe;
-      try {
-        pipe = await mod.pipeline('translation', model.id, {
-          dtype: 'q8',
-          device: 'wasm',
-          progress_callback: progress
-        });
-      } catch (e) {
-        throw new Error('模型加载失败：' + errText(e));
-      }
-      ms.pipe = pipe;
-      ms.status = 'ready';
-      ms.pct = 100;
-      ms.cached = pick.cached;
-      renderModelPanel();
-      return pipe;
-    })();
+        setModelMeta('正在确定模型源（huggingface.co → hf-mirror.com）…');
+        var pick = await chooseHost(model.id);
+        ms.host = pick.host;
+        ms.cached = pick.cached;
+        env.remoteHost = pick.host;
+        renderModelPanel();
 
-    ms.promise.catch(function (e) {
-      ms.status = 'error';
-      ms.error = errText(e);
-      ms.promise = null;
-      renderModelPanel();
+        await ensureWasm(mod);
+
+        setModelMeta('正在加载模型 ' + model.id + '（dtype q8，首次约 120MB，请保持联网）…');
+        var progress = makeProgress(dir);
+        var pipe;
+        try {
+          pipe = await mod.pipeline('translation', model.id, {
+            dtype: 'q8',
+            device: 'wasm',
+            session_options: SESSION_OPTIONS,
+            progress_callback: progress
+          });
+        } catch (e) {
+          throw new Error('模型加载失败：' + errText(e));
+        }
+        ms.pipe = pipe;
+        ms.status = 'ready';
+        ms.pct = 100;
+        ms.cached = pick.cached;
+        renderModelPanel();
+        return pipe;
+      })();
+
+      ms.promise.catch(function (e) {
+        ms.status = 'error';
+        ms.error = errText(e);
+        ms.promise = null;
+        renderModelPanel();
+      });
+      /* 注意：返回普通对象（非 thenable），锁立即释放，后台继续下载 */
+      return { pending: ms.promise };
     });
-    return ms.promise;
+
+    if (started.pipe) return started.pipe;
+    return started.pending;
   }
 
   /* ============ 模型面板渲染 ============ */
@@ -1073,6 +1233,7 @@ a { color: var(--primary); }
     if (ms.status === 'loading') { badgeText = '加载中…'; }
     else if (ms.status === 'ready') { badgeText = ms.cached ? '已就绪（本地已缓存）' : '已就绪'; badgeCls = 'badge badge--ok'; }
     else if (ms.status === 'error') { badgeText = '加载失败'; badgeCls = 'badge badge--warn'; }
+    else if (ms.released) { badgeText = ms.cached ? '未加载（已缓存，切换后按需载入）' : '未加载（已释放，切回按需载入）'; }
     if (modelBadge) { modelBadge.className = badgeCls; modelBadge.textContent = badgeText; }
 
     var showProgress = ms.status === 'loading' || ms.status === 'error' || ms.status === 'ready';
@@ -1094,7 +1255,11 @@ a { color: var(--primary); }
       }
     }
 
-    if (ms.status === 'idle') setModelMeta('首次使用需联网下载模型（约 120MB），之后浏览器本地缓存，可离线复用。');
+    if (ms.status === 'idle') {
+      if (ms.released && ms.cached) setModelMeta('该方向的模型已从内存释放以省内存；本地缓存保留，切回后自动从缓存载入、无需重新下载。');
+      else if (ms.released) setModelMeta('该方向的模型已从内存释放以省内存；切回后会按需重新载入。');
+      else setModelMeta('首次使用需联网下载模型（约 120MB），之后浏览器本地缓存，可离线复用。');
+    }
     else if (ms.status === 'ready') setModelMeta(ms.cached
       ? '模型已在本地缓存并可复用；断网时可直接翻译。'
       : '模型已下载并缓存到浏览器；下次打开无需重新下载，可离线使用。');
@@ -1208,9 +1373,13 @@ a { color: var(--primary); }
   }
 
   /* ============ 推理 ============ */
+  /* 单句生成长度上限：384（原 512）。句长 > MAX_SENT 已被 splitSentences 切开，
+     384 足够覆盖正常句子，同时避免长句解码时注意力/KV 缓存的瞬时内存尖峰。 */
+  var MAX_NEW_TOKENS = 384;
+
   function maxNewTokens(dir, text) {
     var base = dir === 'zh-en' ? Math.ceil(text.length * 1.6) + 16 : Math.ceil(text.length * 0.9) + 16;
-    return Math.max(64, Math.min(512, base));
+    return Math.max(64, Math.min(MAX_NEW_TOKENS, base));
   }
 
   /* 生成参数：默认贪心解码；需要时可通过 __wqNeural.setGenOptions 覆盖（验收对比用） */
@@ -1473,6 +1642,8 @@ a { color: var(--primary); }
       if (st.status === 'error') { /* 面板已显示 */ }
     } finally {
       setBusy(false);
+      /* 翻译期间可能切过方向（自动识别 / 页签）：本次结束后再释放非当前方向的管线 */
+      releaseStalePipelines();
     }
   }
 
@@ -1487,6 +1658,7 @@ a { color: var(--primary); }
     ms.pct = 0;
     ms.promise = null;
     ms.pipe = null;
+    ms.released = false;
     renderModelPanel();
     if (input.value && input.value.trim()) doTranslate();
   }
@@ -1505,6 +1677,7 @@ a { color: var(--primary); }
     setError('');
     updateCount();
     syncDirectionUI();
+    releaseStalePipelines();
     showIdle();
     input.focus();
   });
@@ -1515,7 +1688,7 @@ a { color: var(--primary); }
     state.result = null;
     setError('');
     updateCount();
-    if (state.dirMode === 'auto') { state.detected = 'zh-en'; syncDirectionUI(); }
+    if (state.dirMode === 'auto') { state.detected = 'zh-en'; syncDirectionUI(); releaseStalePipelines(); }
     showIdle();
     input.focus();
   });
@@ -1527,7 +1700,7 @@ a { color: var(--primary); }
       if (d !== state.detected) {
         state.detected = d;
         syncDirectionUI();
-        if (!state.busy) showIdle();
+        if (!state.busy) { showIdle(); releaseStalePipelines(); }
       }
     }
   });
@@ -1539,8 +1712,18 @@ a { color: var(--primary); }
   });
   if (modelRetry) modelRetry.addEventListener('click', function () { retryModel(); });
 
-  /* 运行环境自检：WebAssembly 缺失时明确提示；无任何本地缓存时告知每次需联网 */
+  /* 运行环境自检：WebAssembly 缺失时明确提示；无任何本地缓存时告知每次需联网；小内存设备给出改道提示 */
   function checkEnv() {
+    if (isLowMemory()) {
+      state.lowMemory = true;
+      if (lowMemTip) {
+        lowMemTip.innerHTML =
+          '<strong>检测到设备内存较小（约 ' + esc(deviceMemoryGB()) + ' GB）</strong>' +
+          '神经模型运行需要数百 MB 内存；若加载失败或页面闪退，请改用 ' +
+          '<a href="index.html#/translate">离线词典翻译</a>（index.html#/translate）。';
+        lowMemTip.hidden = false;
+      }
+    }
     if (typeof WebAssembly === 'undefined') {
       setError('当前浏览器不支持 WebAssembly，无法运行神经网络翻译；请升级浏览器，或返回查词页使用离线词典翻译。');
       if (submitBtn) submitBtn.disabled = true;
@@ -1561,6 +1744,29 @@ a { color: var(--primary); }
   checkEnv();
 
   /* 调试接口（自动化验收用） */
+  function publicModelState(dir) {
+    var m = modelState(dir);
+    return {
+      status: m.status,
+      hasPipe: !!m.pipe,
+      cached: m.cached,
+      released: !!m.released,
+      host: m.host,
+      error: m.error,
+      loadCount: m.loadCount || 0,
+      releaseCount: m.releaseCount || 0,
+      releaseErrors: (m.releaseErrors || []).slice(0)
+    };
+  }
+  function dirsWith(prop) {
+    var out = [];
+    for (var d in state.model) {
+      if (!Object.prototype.hasOwnProperty.call(state.model, d)) continue;
+      if (state.model[d][prop]) out.push(d);
+    }
+    return out;
+  }
+
   window.__wqNeural = {
     version: VERSION,
     maxChars: MAX_CHARS,
@@ -1584,6 +1790,12 @@ a { color: var(--primary); }
         modelPct: ms.pct,
         modelError: ms.error,
         hasPipe: !!ms.pipe,
+        /* 内存优化相关的只读快照：当前持有哪些方向的管线、哪些方向已释放、是否小内存设备 */
+        pipesLoaded: dirsWith('pipe'),
+        released: dirsWith('released'),
+        lowMemory: !!state.lowMemory,
+        deviceMemory: deviceMemoryGB(),
+        models: { 'zh-en': publicModelState('zh-en'), 'en-zh': publicModelState('en-zh') },
         result: state.result ? { dir: state.result.dir, text: state.result.text, sentences: state.result.sentences, ms: state.result.ms } : null
       };
     },
@@ -1591,6 +1803,8 @@ a { color: var(--primary); }
     setText: function (t) { input.value = t; updateCount(); if (state.dirMode === 'auto') { state.detected = detectDir(t); syncDirectionUI(); } },
     loadLib: ensureLib,
     loadModel: function (dir) { return loadPipeline(dir || activeDir()); },
+    release: function (dir) { return releasePipeline(dir || activeDir()); },
+    releaseStale: function () { return releaseStalePipelines(); },
     translate: doTranslate,
     setGenOptions: function (o) { gen = o || {}; },
     maxNewTokens: maxNewTokens,

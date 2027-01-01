@@ -20,11 +20,11 @@
 | --- | --- | --- |
 | `index.html` | `node scripts/build-standalone.mjs` | 3 万高频词离线查词（零网络请求）；`#/translate` 为离线词典+句式中英互译 |
 | `wordquery-full.html` | `node scripts/build-full.mjs` | 77 万词全量版（约 34.6MB，核心索引先行、扩展字段按需分块解码） |
-| `translate.html` | `node scripts/build-translate.mjs` | 神经网络中英互译：`@huggingface/transformers@3.8.1` + `Xenova/opus-mt-{zh-en,en-zh}`（q8）；JS 与 WASM 运行库内嵌在页面里作 CDN 回退，模型首次联网下载后由浏览器 Cache Storage 缓存（约 120MB/方向） |
+| `translate.html` | `node scripts/build-translate.mjs` | 神经网络中英互译：`@huggingface/transformers@3.8.1` + `Xenova/opus-mt-{zh-en,en-zh}`（q8）；JS 与 WASM 运行库内嵌在页面里作 CDN 回退，模型首次联网下载后由浏览器 Cache Storage 缓存（约 120MB/方向）；同一时间只保留一个方向的模型占用内存，切换方向自动释放（磁盘缓存保留） |
 
 `translate.html` 的内嵌回退资源放在 `scripts/vendor/`，来源、体积与刷新步骤见 `scripts/vendor/README.md`。
 
-> 首次使用 `translate.html` 需联网下载模型：优先 `huggingface.co`，不可用时自动切 `hf-mirror.com`；两个方向各自懒加载。除此之外 `index.html` / `wordquery-full.html` 仍保持零自动网络请求。
+> 首次使用 `translate.html` 需联网下载模型：优先 `huggingface.co`，不可用时自动切 `hf-mirror.com`；两个方向各自懒加载，但**同一时间只让一个方向的模型常驻内存**——切换方向会自动释放另一个方向（`pipe.dispose()`），已下载的模型缓存保留在本机，切回时直接命中缓存、无需重新下载。小内存设备（`navigator.deviceMemory <= 2`）会在模型面板给出改道离线词典翻译的提示。除此之外 `index.html` / `wordquery-full.html` 仍保持零自动网络请求。
 
 ## 技术栈
 
