@@ -254,6 +254,20 @@ a { color: var(--primary); }
 }
 .model-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 
+/* ============ v3.2.4 双管线常驻开关 ============ */
+.resident-toggle { margin-top: 14px; }
+.resident-toggle__label {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--bg-soft); cursor: pointer;
+  font-size: 13px; color: var(--text); line-height: 1.6; overflow-wrap: anywhere;
+}
+.resident-toggle__label input[type="checkbox"] {
+  margin: 3px 0 0; width: 16px; height: 16px; flex: none;
+  accent-color: var(--primary); cursor: pointer;
+}
+.resident-toggle__risk { margin-top: 8px; font-size: 12px; padding: 10px 12px; }
+
 /* ============ Responsive ============ */
 @media (max-width: 720px) {
   .page { padding: 28px 14px 56px; }
@@ -370,6 +384,13 @@ a { color: var(--primary); }
         <button class="btn btn--secondary btn--sm" type="button" id="model-cancel" hidden>取消加载</button>
         <button class="btn btn--secondary btn--sm" type="button" id="model-retry" hidden>重试加载</button>
       </div>
+      <div class="resident-toggle">
+        <label class="resident-toggle__label" for="resident-toggle">
+          <input type="checkbox" id="resident-toggle">
+          <span>同时常驻两个方向的模型（切换更快，内存占用约翻倍）</span>
+        </label>
+        <p class="lowmem-note resident-toggle__risk" id="resident-risk" hidden></p>
+      </div>
       <div class="model-panel__grid">
         <span>运行模式：<b id="info-mode">Worker 线程</b></span>
         <span>引擎：<b id="info-engine">未加载</b></span>
@@ -393,7 +414,8 @@ a { color: var(--primary); }
  *   2. 模型源探测：huggingface.co → hf-mirror.com（本地已缓存则直接复用，不再探测）
  *   3. 模型加载：@huggingface/transformers pipeline('translation', model, { dtype:'q8' })
  *   4. 翻译：按「行 → 句」切分，分批送入模型，再按原段落/换行/空行拼回
- *   5. 内存控制：同一时间只保留一个方向的推理管线，切方向/加载另一方向前释放旧管线（磁盘缓存保留）
+ *   5. 内存控制：默认单管线——同一时间只保留当前方向一个推理管线，切换方向后释放旧方向（磁盘缓存保留）；
+ *      用户可在模型面板开启「双管线常驻」（wq-neural-resident='1'），两方向同时驻留内存
  */
 (function () {
   'use strict';
@@ -405,6 +427,7 @@ a { color: var(--primary); }
   var HOST_KEY = 'wq-neural-host';
   var HOSTS_KEY = 'wq-neural-hosts';
   var LOWMEM_ACK_KEY = 'wq-neural-lowmem-ack';
+  var RESIDENT_KEY = 'wq-neural-resident'; /* v3.2.4：双管线常驻自选开关（'1' = 常驻，缺省 = 单管线） */
   var STALL_DEFAULT = 30000;
   var WORKER_HELLO_TIMEOUT = 15000;
   var LS = null;
@@ -556,11 +579,15 @@ a { color: var(--primary); }
     var gb = deviceMemoryGB();
     return gb > 0 && gb <= 2;
   }
-  /* v3.2.3 管线常驻策略：默认设备（navigator.deviceMemory 不存在或 >2GB）两个方向的
-     管线都可常驻内存——切换方向/输入翻转/自动识别不再重复加载模型；
-     低内存设备（deviceMemory<=2）维持单管线策略，但只在「新管线加载成功后」才释放旧管线。 */
+  /* v3.2.4 管线常驻策略：默认强制单管线——内存里只保留当前方向一个模型，最稳最省内存；
+     用户可在模型面板勾选「双管线常驻」（localStorage wq-neural-resident='1'，实时生效并持久化），
+     两方向管线同时常驻，切换方向/输入翻转/自动识别不再重复加载模型（内存占用约翻倍）。
+     两种模式下都沿用 v3.2.3 的安全路径：只在「新管线加载成功后」才释放旧管线，切换方向不回退。 */
+  function residentEnabled() {
+    try { return !!(LS && LS.getItem(RESIDENT_KEY) === '1'); } catch (e) { return false; }
+  }
   function keepPipelinesResident() {
-    return !isLowMemory();
+    return residentEnabled();
   }
   function errText(e) {
     if (!e) return '未知错误';
@@ -1595,13 +1622,13 @@ a { color: var(--primary); }
 
   function modelState(dir) { return state.model[dir]; }
 
-  /* ---------- 内存控制：管线常驻（v3.2.3）----------
-     默认设备（内存未知或 >2GB）：两个方向的 opus-mt 管线均可常驻内存，
-       加载成功后按方向缓存，同方向后续查询直接复用，方向切换绝不重新加载；
-     低内存设备（deviceMemory<=2）：维持单管线策略，但只在「新方向管线加载成功后」
-       才释放旧管线，避免「先释放再加载」导致的来回重载与内存尖峰；
-     仅在显式取消、加载失败、Worker 中断回退时清理管线状态，翻译完成后不释放当前方向管线；
-     释放逻辑保留作为低内存设备的兜底。
+  /* ---------- 内存控制：管线常驻（v3.2.4）----------
+     默认强制单管线：内存里只保留当前方向一个 opus-mt 管线，最稳最省内存，
+       切换方向 / 输入翻转 / 自动识别后由 releaseStalePipelines 释放非当前方向（磁盘缓存保留）；
+     用户开启「双管线常驻」（wq-neural-resident='1'）：两方向管线同时驻留，切换绝不重新加载；
+     两种模式下都只在「新方向管线加载成功后」才释放旧管线，避免「先释放再加载」导致的
+       来回重载与内存尖峰；
+     仅在显式取消、加载失败、Worker 中断回退时清理管线状态，翻译完成后不释放当前方向管线。
      「释放 / 建立加载」的关键区用一条 Promise 链串行化，避免两个方向同时进入内存。 */
   var pipelineLock = Promise.resolve();
   function withPipelineLock(fn) {
@@ -1708,9 +1735,8 @@ a { color: var(--primary); }
   }
 
   /* 方向变化后调用：busy 期间不释放（等 doTranslate 结束再调）；没有多余管线时零开销。
-     v3.2.3：默认设备（内存未知或 >2GB）两方向管线常驻——切换方向 / 输入翻转 / 自动识别 /
-     互换按钮都不再触发释放，彻底消除来回切换的重复加载；
-     仅低内存设备（deviceMemory<=2）维持单管线，切换方向时释放非当前方向。 */
+     v3.2.4：默认强制单管线——切换方向 / 输入翻转 / 自动识别 / 互换按钮都会释放非当前方向；
+     用户开启「双管线常驻」后此函数零开销跳过，两方向管线常驻内存。 */
   function releaseStalePipelines() {
     if (keepPipelinesResident()) return Promise.resolve(null);
     if (state.busy) return Promise.resolve(null);
@@ -1803,8 +1829,8 @@ a { color: var(--primary); }
     if (ms.promise) return ms.promise;
 
     /* 关键区串行：锁只在关键区内持有，不等模型下载完成，避免长时间占锁。
-       v3.2.3：不再「先释放另一方向再加载」——默认设备两方向管线常驻；
-       低内存设备改为在「本方向管线加载成功后」再释放另一方向（见下方 then）。 */
+       v3.2.4：不再「先释放另一方向再加载」——单管线模式改为在「本方向管线加载成功后」
+       再释放另一方向；双管线常驻时加载后不释放任何方向。 */
     var started = await withPipelineLock(async function () {
       if (ms.pipe) return { pipe: ms.pipe };
       if (ms.promise) return { pending: ms.promise };
@@ -1834,7 +1860,7 @@ a { color: var(--primary); }
 
       ms.promise = createModelPipeline(dir, ms);
 
-      /* 低内存设备：新方向管线就绪后再释放另一方向（切换方向不回退、不重复加载） */
+      /* 单管线模式（默认）：新方向管线就绪后再释放另一方向（切换方向不回退、不重复加载） */
       ms.promise.then(function (pipe) {
         if (pipe && !keepPipelinesResident()) {
           withPipelineLock(function () { return releaseOtherPipelinesUnlocked(dir); });
@@ -2465,8 +2491,8 @@ a { color: var(--primary); }
       }
     } finally {
       setBusy(false);
-      /* 翻译期间可能切过方向：v3.2.3 起默认设备两方向管线常驻（此调用对常驻设备为零开销）；
-         仅低内存设备在本次结束后释放非当前方向的管线 */
+      /* 翻译期间可能切过方向：默认单管线在本次结束后释放非当前方向的管线；
+         用户开启「双管线常驻」时此调用零开销跳过（v3.2.4） */
       releaseStalePipelines();
     }
   }
@@ -2549,6 +2575,32 @@ a { color: var(--primary); }
   if (modelRetry) modelRetry.addEventListener('click', function () { retryModel(); });
   if (modelCancel) modelCancel.addEventListener('click', function () { cancelLoad(); });
 
+  /* ============ v3.2.4 双管线常驻开关 ============ */
+  var residentToggle = $('resident-toggle');
+  var residentRisk = $('resident-risk');
+  function syncResidentToggleUI() {
+    var on = residentEnabled();
+    if (residentToggle) residentToggle.checked = on;
+    if (residentRisk) {
+      var risky = on && isLowMemory();
+      residentRisk.hidden = !risky;
+      if (risky) {
+        residentRisk.innerHTML =
+          '<strong>低内存设备提示（约 ' + esc(deviceMemoryGB()) + ' GB）</strong>' +
+          '双管线常驻会同时持有两个方向的模型（合计约数百 MB 内存），在此设备上可能导致加载失败或页面崩溃；建议保持关闭。';
+      }
+    }
+  }
+  if (residentToggle) residentToggle.addEventListener('change', function () {
+    var on = !!residentToggle.checked;
+    try {
+      if (LS) { if (on) LS.setItem(RESIDENT_KEY, '1'); else LS.removeItem(RESIDENT_KEY); }
+    } catch (e) {}
+    syncResidentToggleUI();
+    /* 开关变化立即收敛内存：关闭常驻后立刻释放非当前方向管线；开启时此调用零开销跳过 */
+    releaseStalePipelines();
+  });
+
   /* 运行环境自检：WebAssembly 缺失时明确提示；无任何本地缓存时告知每次需联网；小内存设备给出改道提示 */
   function checkEnv() {
     if (!workerSupported()) {
@@ -2584,6 +2636,7 @@ a { color: var(--primary); }
   updateCount();
   showIdle();
   renderModelPanel();
+  syncResidentToggleUI();
   checkEnv();
 
   /* 调试接口（自动化验收用） */
@@ -2661,6 +2714,8 @@ a { color: var(--primary); }
         released: dirsWith('released'),
         lowMemory: !!state.lowMemory,
         deviceMemory: deviceMemoryGB(),
+        /* v3.2.4：双管线常驻开关当前状态（默认 false = 强制单管线） */
+        residentToggle: residentEnabled(),
         models: { 'zh-en': publicModelState('zh-en'), 'en-zh': publicModelState('en-zh') },
         result: state.result ? { dir: state.result.dir, text: state.result.text, sentences: state.result.sentences, ms: state.result.ms } : null
       };
