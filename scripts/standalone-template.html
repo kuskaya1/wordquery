@@ -668,6 +668,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
         </div>
       </div>
       <ul class="about-list">
+        <li><strong>v3.2.2</strong>：神经网络翻译页加载优化（加载与推理迁入 Web Worker 不再冻结界面；分阶段进度、停顿超时重试、可取消加载；低内存设备加载前确认）</li>
         <li><strong>v3.2.1</strong>：神经网络翻译页内存优化（同一时间仅保留一个方向模型，切换方向自动释放；降低 ORT 内存占用；小内存设备提示）</li>
         <li><strong>v3.2.0</strong>：新增独立神经网络翻译页 <code>translate.html</code>（opus-mt 双向模型，JS 库内嵌，模型首次联网下载后本地缓存）</li>
         <li><strong>v3.1.4</strong>：新增离线中英互译翻译页（词典+句式引擎，零网络请求）</li>

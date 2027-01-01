@@ -224,6 +224,12 @@ a { color: var(--primary); }
 .state-panel--error h2 { color: var(--danger); }
 .state-panel .btn { margin-top: 16px; }
 .state-panel__sub { margin-top: 6px; font-size: 13px; }
+.confirm-actions {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  flex-wrap: wrap; margin-top: 16px;
+}
+.confirm-actions .btn { margin-top: 0; }
+.busy-actions { margin-top: 16px; display: flex; justify-content: center; }
 
 /* ============ Model panel ============ */
 .model-panel__grid {
@@ -361,9 +367,11 @@ a { color: var(--primary); }
         </div>
       </div>
       <div class="model-actions">
+        <button class="btn btn--secondary btn--sm" type="button" id="model-cancel" hidden>取消加载</button>
         <button class="btn btn--secondary btn--sm" type="button" id="model-retry" hidden>重试加载</button>
       </div>
       <div class="model-panel__grid">
+        <span>运行模式：<b id="info-mode">Worker 线程</b></span>
         <span>引擎：<b id="info-engine">未加载</b></span>
         <span>WASM：<b id="info-wasm">未加载</b></span>
         <span>模型源：<b id="info-host">—</b></span>
@@ -396,6 +404,9 @@ a { color: var(--primary); }
   var CACHE_NAME = 'transformers-cache';
   var HOST_KEY = 'wq-neural-host';
   var HOSTS_KEY = 'wq-neural-hosts';
+  var LOWMEM_ACK_KEY = 'wq-neural-lowmem-ack';
+  var STALL_DEFAULT = 30000;
+  var WORKER_HELLO_TIMEOUT = 15000;
   var LS = null;
   try { LS = window.localStorage; } catch (e) { LS = null; }
 
@@ -465,6 +476,8 @@ a { color: var(--primary); }
   var modelFile = $('model-file');
   var modelPct = $('model-pct');
   var modelRetry = $('model-retry');
+  var modelCancel = $('model-cancel');
+  var infoMode = $('info-mode');
   var lowMemTip = $('low-memory-tip');
   var infoEngine = $('info-engine');
   var infoWasm = $('info-wasm');
@@ -477,6 +490,10 @@ a { color: var(--primary); }
     detected: 'zh-en',
     busy: false,
     lowMemory: false,           /* 小内存设备（navigator.deviceMemory <= 2）时给出提示 */
+    lowMemAck: false,           /* 低内存确认：用户点过「仍要加载模型」后本次会话继续 */
+    engineMode: workerSupported() ? 'worker' : 'main', /* worker | main（Worker 不可用时自动回退主线程） */
+    fallbackReason: '',
+    cancelPending: false,
     lib: { status: 'idle', source: null, cdnBase: null, label: '' },
     wasm: { mode: null, label: '' },
     model: {
@@ -491,7 +508,11 @@ a { color: var(--primary); }
       status: 'idle', error: '', host: '', cached: false, pct: 0, file: '', filePct: 0, files: {},
       pipe: null, promise: null,
       /* 内存控制相关：released 表示这条管线已释放（磁盘缓存仍在），loadCount/releaseCount 供验收观察 */
-      released: false, releasedAt: 0, loadCount: 0, releaseCount: 0, releaseErrors: []
+      released: false, releasedAt: 0, loadCount: 0, releaseCount: 0, releaseErrors: [],
+      /* v3.2.2：分阶段进度 / 已用时 / 速度 / 取消 / 停顿重试提示 */
+      phase: '', phaseLabel: '', loadStartedAt: 0, phaseStartedAt: 0,
+      fileBytes: null, speed: 0, cancel: false, retryNote: '', retryAt: 0,
+      _sampleAt: 0, _sampleBytes: 0
     };
   }
 
@@ -559,6 +580,141 @@ a { color: var(--primary); }
   function inlineBlockText(id) {
     var el = document.getElementById(id);
     return el ? (el.textContent || '').trim() : '';
+  }
+
+  /* ============ v3.2.2：Worker 模式 / 取消 / 停顿 / 低内存确认 基础设施 ============ */
+  function workerSupported() {
+    try {
+      return typeof Worker !== 'undefined' && typeof Blob !== 'undefined' &&
+        typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function';
+    } catch (e) { return false; }
+  }
+  function cancelErr() {
+    var e = new Error('已取消加载');
+    e.__cancelled = true;
+    return e;
+  }
+  function isCancelErr(e) { return !!(e && e.__cancelled); }
+  function workerDownErr(msg) {
+    var e = new Error(msg || 'Worker 不可用');
+    e.__workerDown = true;
+    return e;
+  }
+  function lowMemAck() {
+    if (state.lowMemAck) return true;
+    try {
+      if (LS && LS.getItem(LOWMEM_ACK_KEY) === '1') { state.lowMemAck = true; return true; }
+    } catch (e) {}
+    return false;
+  }
+  function updateModeUI() {
+    if (!infoMode) return;
+    infoMode.textContent = state.engineMode === 'worker' ? 'Worker 线程' : '主线程（Worker 回退）';
+  }
+
+  /* 停顿超时（默认 30s）：正常用户路径恒为 30000；验收可用 ?stallMs= 或 __wqNeural.setStallMs() 调小 */
+  var stallMsOverride = null;
+  function stallMsConfig() {
+    if (stallMsOverride != null) return stallMsOverride;
+    try {
+      var m = /[?&]stallMs=(\d+)/.exec(location.search || '');
+      if (m) {
+        var n = Number(m[1]);
+        if (isFinite(n) && n >= 200) return n;
+      }
+    } catch (e) {}
+    return STALL_DEFAULT;
+  }
+  function setStallMs(ms) {
+    if (ms == null) { stallMsOverride = null; return stallMsConfig(); }
+    var n = Number(ms);
+    if (isFinite(n) && n >= 200) stallMsOverride = n;
+    return stallMsConfig();
+  }
+
+  function shortFileName(name) {
+    var s = String(name || '');
+    if (/encoder_model/.test(s)) return 'encoder 模型';
+    if (/decoder_model/.test(s)) return 'decoder 模型';
+    if (/tokenizer\.json/.test(s)) return 'tokenizer';
+    if (/tokenizer_config/.test(s)) return 'tokenizer 配置';
+    if (/generation_config/.test(s)) return 'generation config';
+    if (/config\.json/.test(s)) return 'config';
+    return s;
+  }
+  function trackedTotals(ms) {
+    var total = 0, loaded = 0;
+    for (var k in TRACKED) {
+      if (!Object.prototype.hasOwnProperty.call(TRACKED, k)) continue;
+      total += TRACKED[k];
+      var r = ms.files[k];
+      if (!r) continue;
+      loaded += r.done ? TRACKED[k] : Math.min(TRACKED[k], r.loaded || 0);
+    }
+    return { loaded: loaded, total: total };
+  }
+  function allTrackedDone(ms) {
+    var t = trackedTotals(ms);
+    return t.total > 0 && t.loaded >= t.total;
+  }
+
+  /* 加载阶段的统一文案：phase + 已用时（每 500ms 刷新）+ 下载速度/体积 */
+  function phaseMetaText(ms) {
+    if (!ms || ms.status !== 'loading') return '';
+    var now = Date.now();
+    if (ms.retryNote && now - (ms.retryAt || 0) < 6000) return ms.retryNote;
+    var elapsed = Math.max(0, Math.floor((now - (ms.loadStartedAt || now)) / 1000));
+    var phase = ms.phase || 'engine';
+    if (phase === 'session') return '正在解析并初始化模型（约 108MB），已用 ' + elapsed + 's，请稍候…';
+    if (phase === 'cache') return '正在读取本地缓存并校验模型文件，已用 ' + elapsed + 's，请稍候…';
+    if (phase === 'download') {
+      var cur = ms.file ? '：' + shortFileName(ms.file) : '';
+      var det = '';
+      if (ms.fileBytes && ms.fileBytes.total) {
+        det = '（' + fmtMB(ms.fileBytes.loaded) + ' / ' + fmtMB(ms.fileBytes.total) + ' · ' + ms.filePct + '%）';
+      } else if (ms.fileBytes && ms.fileBytes.loaded) {
+        det = '（已下载 ' + fmtMB(ms.fileBytes.loaded) + (ms.pct ? ' · 总进度 ' + ms.pct + '%' : '') + '）';
+      } else if (ms.pct) {
+        det = '（总进度 ' + ms.pct + '%）';
+      }
+      var sp = ms.speed ? ' · ' + ms.speed.toFixed(1) + ' MB/s' : '';
+      return '正在下载模型' + cur + det + sp + '，已用 ' + elapsed + 's…';
+    }
+    if (phase === 'probe') return '正在探测模型源（huggingface.co → hf-mirror.com），已用 ' + elapsed + 's…';
+    if (phase === 'wasm') return '正在准备 WASM 运行库（约 21MB）' + (ms.phaseLabel ? '：' + ms.phaseLabel : '') + '，已用 ' + elapsed + 's…';
+    if (phase === 'engine') return '正在加载翻译引擎' + (ms.phaseLabel ? '：' + ms.phaseLabel : '') + '，已用 ' + elapsed + 's…';
+    return (ms.phaseLabel || '正在准备模型') + '，已用 ' + elapsed + 's…';
+  }
+  function setPhase(dir, phase, label) {
+    var ms = modelState(dir);
+    if (ms.phase === phase && ms.phaseLabel === (label || '')) return;
+    ms.phase = phase;
+    ms.phaseLabel = label || '';
+    ms.phaseStartedAt = Date.now();
+    if (dir === activeDir() && ms.status === 'loading') setModelMeta(phaseMetaText(ms));
+    renderModelPanel();
+  }
+
+  /* 加载期间每 500ms 刷新「已用 Xs」与面板（Worker 模式下主线程完全不被阻塞） */
+  var loadTicker = null;
+  function startLoadTicker() {
+    if (loadTicker) return;
+    loadTicker = setInterval(function () {
+      var any = false;
+      for (var d in state.model) {
+        if (!Object.prototype.hasOwnProperty.call(state.model, d)) continue;
+        var ms = state.model[d];
+        if (ms.status !== 'loading') continue;
+        any = true;
+        if (d === activeDir()) {
+          var txt = phaseMetaText(ms);
+          setModelMeta(txt);
+          if (state.busy) updateBusy(txt + (ms.pct ? '（总进度 ' + ms.pct + '%）' : ''));
+        }
+      }
+      renderModelPanel();
+      if (!any) { clearInterval(loadTicker); loadTicker = null; }
+    }, 500);
   }
 
   /* ============ 方向 ============ */
@@ -969,6 +1125,461 @@ a { color: var(--primary); }
   }
 
   /* ============ 模型加载 ============ */
+  /* ---------- v3.2.2：Web Worker 模式（加载与推理离开主线程） ----------
+     协议（主 → Worker）：
+       { t:'load', id, dir, modelId, cfg:{ cdn, hosts, rememberedHost, tracked, stallMs, cacheMode } }
+       { t:'translate', id, dir, items:[{ text, options }], total }
+       { t:'release', id, dir }
+       { t:'inline', req, kind:'tfjs'|'mjs'|'wasm', b64 }   （回应 Worker 的 need-inline）
+     协议（Worker → 主）：
+       { t:'hello', proto }
+       { t:'need-inline', req, kind }
+       { t:'lib', id, status:'loading'|'ready'|'error', source?, label }
+       { t:'wasm', id, mode:'cdn'|'inline'|null, label }
+       { t:'phase', id, dir, phase:'engine'|'probe'|'wasm'|'download'|'cache'|'session'|'ready', label }
+       { t:'host', id, dir, host, cached, remember }
+       { t:'file', id, dir, file, status, loaded, total }
+       { t:'stall-retry', id, dir, file, reason, message }
+       { t:'ready', id, dir, host, cached, ms }
+       { t:'load-error', id, dir, message }
+       { t:'released', id, dir, disposed, errors, auto? }
+       { t:'sentence', id, done, total }
+       { t:'translated', id, texts }
+       { t:'translate-error', id, message } */
+  var workerState = { worker: null, ready: null, url: null, pending: {}, seq: 1 };
+
+  function markMainFallback(reason) {
+    if (reason) state.fallbackReason = reason;
+    if (state.engineMode !== 'main') {
+      state.engineMode = 'main';
+      updateModeUI();
+    }
+  }
+
+  function ensureWorker() {
+    if (state.engineMode !== 'worker' || !workerSupported()) return Promise.resolve(null);
+    if (workerState.worker) return Promise.resolve(workerState.worker);
+    if (workerState.ready) return workerState.ready;
+    var p = new Promise(function (resolve, reject) {
+      var srcEl = document.getElementById('neural-worker-src');
+      var src = srcEl ? (srcEl.textContent || '') : '';
+      if (!src) { reject(new Error('Worker 源码缺失')); return; }
+      var url = null, worker = null;
+      try {
+        url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+        worker = new Worker(url, { type: 'module' });
+      } catch (e) {
+        try { if (url) URL.revokeObjectURL(url); } catch (e2) {}
+        reject(e);
+        return;
+      }
+      var done = false;
+      var timer = setTimeout(function () {
+        if (done) return;
+        done = true;
+        try { worker.onmessage = null; worker.onerror = null; worker.onmessageerror = null; worker.terminate(); } catch (e) {}
+        try { URL.revokeObjectURL(url); } catch (e) {}
+        reject(new Error('Worker 初始化超时（15 秒无响应）'));
+      }, WORKER_HELLO_TIMEOUT);
+      function failStart(err) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        try { worker.onmessage = null; worker.onerror = null; worker.onmessageerror = null; worker.terminate(); } catch (e) {}
+        try { URL.revokeObjectURL(url); } catch (e) {}
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+      worker.onmessage = function (ev) {
+        var m = ev && ev.data;
+        if (!m || !m.t) return;
+        if (!done) {
+          if (m.t !== 'hello') return;
+          done = true;
+          clearTimeout(timer);
+          workerState.worker = worker;
+          workerState.url = url;
+          resolve(worker);
+          return;
+        }
+        onWorkerMessage(m);
+      };
+      worker.onerror = function (ev) {
+        var detail = (ev && (ev.message || (ev.error && ev.error.message))) || '未知错误';
+        if (!done) { failStart(new Error('Worker 初始化失败：' + detail)); return; }
+        onWorkerCrash('Worker 运行错误：' + detail);
+      };
+      worker.onmessageerror = function () {
+        if (!done) { failStart(new Error('Worker 初始化失败：消息反序列化错误')); return; }
+        onWorkerCrash('Worker 消息反序列化失败');
+      };
+    });
+    workerState.ready = p;
+    p.catch(function (err) {
+      if (workerState.ready === p) workerState.ready = null;
+      markMainFallback('Worker 不可用：' + errText(err));
+    });
+    return p;
+  }
+
+  function shutdownWorker(err) {
+    var w = workerState.worker;
+    workerState.worker = null;
+    workerState.ready = null;
+    if (workerState.url) {
+      try { URL.revokeObjectURL(workerState.url); } catch (e) {}
+      workerState.url = null;
+    }
+    if (w) {
+      try { w.onmessage = null; w.onerror = null; w.onmessageerror = null; w.terminate(); } catch (e) {}
+    }
+    var pending = workerState.pending;
+    workerState.pending = {};
+    var rejectErr = err || workerDownErr('Worker 已关闭');
+    for (var id in pending) {
+      if (!Object.prototype.hasOwnProperty.call(pending, id)) continue;
+      try { pending[id].reject(rejectErr); } catch (e2) {}
+    }
+    /* 线程终止 = 管线、WASM 堆、模型缓冲区整块回收（比 dispose 更彻底） */
+    for (var d in state.model) {
+      if (!Object.prototype.hasOwnProperty.call(state.model, d)) continue;
+      var ms = state.model[d];
+      if (ms.pipe && ms.pipe.__worker) {
+        ms.pipe = null;
+        if (ms.status === 'ready') {
+          ms.status = 'idle';
+          ms.released = true;
+          ms.releasedAt = Date.now();
+          ms.releaseCount = (ms.releaseCount || 0) + 1;
+          if (hasCacheApi() || hasIdb()) ms.cached = true;
+        }
+      }
+    }
+  }
+
+  function onWorkerCrash(reason) {
+    state.fallbackReason = reason;
+    state.engineMode = 'main';
+    updateModeUI();
+    shutdownWorker(workerDownErr(reason));
+  }
+
+  function applyWorkerRelease(dir, disposed, errors) {
+    var ms = modelState(dir);
+    for (var i = 0; i < (errors || []).length; i++) noteReleaseError(ms, 'worker', errors[i]);
+    if (ms.pipe) {
+      ms.pipe = null;
+      ms.promise = null;
+      ms.status = 'idle';
+      ms.pct = 0;
+      ms.files = {};
+      ms.file = '';
+      ms.filePct = 0;
+      ms.fileBytes = null;
+      ms.error = '';
+      ms.phase = '';
+      ms.phaseLabel = '';
+      ms.released = true;
+      ms.releasedAt = Date.now();
+      ms.releaseCount = (ms.releaseCount || 0) + 1;
+      if (!ms.cached && (hasCacheApi() || hasIdb())) ms.cached = true;
+    }
+    renderModelPanel();
+  }
+
+  function applyWorkerFile(dir, m) {
+    var ms = modelState(dir);
+    var name = m.file || m.name;
+    if (!name) return;
+    var rec = ms.files[name] || (ms.files[name] = { loaded: 0, total: 0, done: false });
+    var status = m.status;
+    /* 进度事件偶有不带 total（或采样早于首个 progress）：用 TRACKED 预期体积兜底，保证小文件也有「已下 / 总 MB · %」 */
+    var trackedSize = TRACKED[name] || 0;
+    if (status === 'progress') {
+      rec.loaded = m.loaded || 0;
+      rec.total = m.total || rec.total || trackedSize;
+      rec.done = !!rec.total && rec.loaded >= rec.total;
+    } else if (status === 'done') {
+      rec.done = true;
+      if (!rec.total) rec.total = trackedSize;
+      if (rec.total) rec.loaded = rec.total;
+    } else if (status === 'initiate' || status === 'download') {
+      rec.initiated = true;
+      if (!rec.total) rec.total = trackedSize;
+    } else {
+      return;
+    }
+    updateProgress(dir, name, rec);
+    if (ms.status === 'loading' && ms.phase !== 'session' && allTrackedDone(ms)) {
+      setPhase(dir, 'session', '正在解析并初始化模型（约 108MB）');
+    }
+  }
+
+  function onWorkerMessage(m) {
+    if (!m || !m.t) return;
+    var t = m.t;
+    if (t === 'lib') {
+      if (m.status === 'ready') {
+        state.lib.status = 'ready';
+        if (m.source) state.lib.source = m.source;
+        state.lib.label = m.label || '';
+        setLibLabel(m.label || '已就绪');
+      } else if (m.status === 'error') {
+        state.lib.status = 'error';
+      } else {
+        state.lib.status = 'loading';
+        if (m.label) { state.lib.label = m.label; setLibLabel(m.label); }
+      }
+      return;
+    }
+    if (t === 'wasm') {
+      if (m.mode) state.wasm.mode = m.mode;
+      if (m.label) { state.wasm.label = m.label; setWasmLabel(m.label); }
+      return;
+    }
+    if (t === 'phase') {
+      var msP = modelState(m.dir);
+      msP.phase = m.phase;
+      msP.phaseLabel = m.label || '';
+      msP.phaseStartedAt = Date.now();
+      /* 进入解析初始化/就绪阶段 = 下载完成：总进度归 100%，避免滞后消息让进度条短暂停在 95% 左右 */
+      if (m.phase === 'session' || m.phase === 'ready') msP.pct = 100;
+      if (m.dir === activeDir() && msP.status === 'loading') {
+        var txt = phaseMetaText(msP);
+        setModelMeta(txt);
+        if (state.busy) updateBusy(txt);
+      }
+      renderModelPanel();
+      return;
+    }
+    if (t === 'host') {
+      var msH = modelState(m.dir);
+      msH.host = m.host || '';
+      msH.cached = !!m.cached;
+      if (m.remember && m.host) { try { if (LS) LS.setItem(HOST_KEY, m.host); } catch (e) {} }
+      renderModelPanel();
+      return;
+    }
+    if (t === 'file') { applyWorkerFile(m.dir, m); return; }
+    if (t === 'stall-retry') {
+      var msR = modelState(m.dir);
+      msR.retryNote = m.message || '下载停顿，正在自动重试…';
+      msR.retryAt = Date.now();
+      if (m.dir === activeDir() && msR.status === 'loading') setModelMeta(msR.retryNote);
+      if (state.busy) updateBusy(msR.retryNote);
+      renderModelPanel();
+      return;
+    }
+    if (t === 'need-inline') {
+      var b64 = '';
+      try {
+        if (m.kind === 'tfjs') b64 = inlineBlockText('tfjs-inline');
+        else if (m.kind === 'mjs') b64 = inlineBlockText('ort-mjs-inline');
+        else if (m.kind === 'wasm') b64 = inlineBlockText('ort-wasm-gz-inline');
+      } catch (e) { b64 = ''; }
+      try {
+        if (workerState.worker) workerState.worker.postMessage({ t: 'inline', req: m.req, kind: m.kind, b64: b64 });
+      } catch (e2) {}
+      b64 = null;
+      return;
+    }
+    if (t === 'released') {
+      var pendR = workerState.pending[m.id];
+      if (pendR) {
+        delete workerState.pending[m.id];
+        pendR.resolve({ disposed: !!m.disposed, errors: m.errors || [] });
+      } else {
+        applyWorkerRelease(m.dir, m.disposed, m.errors || []);
+      }
+      return;
+    }
+    if (t === 'ready') {
+      var msOk = modelState(m.dir);
+      msOk.pipe = { __worker: true, dir: m.dir };
+      msOk.status = 'ready';
+      msOk.pct = 100;
+      msOk.phase = 'ready';
+      msOk.phaseLabel = '就绪';
+      msOk.error = '';
+      msOk.cached = !!m.cached;
+      if (m.host) msOk.host = m.host;
+      msOk.speed = 0;
+      var pendOk = workerState.pending[m.id];
+      if (pendOk) { delete workerState.pending[m.id]; pendOk.resolve(msOk.pipe); }
+      renderModelPanel();
+      startLoadTicker();
+      return;
+    }
+    if (t === 'load-error') {
+      var pendErr = workerState.pending[m.id];
+      if (pendErr) {
+        delete workerState.pending[m.id];
+        var err = new Error(m.message || '模型加载失败');
+        if (m.cancelled) err.__cancelled = true;
+        pendErr.reject(err);
+      }
+      return;
+    }
+    if (t === 'sentence') {
+      var pendS = workerState.pending[m.id];
+      if (pendS && pendS.onProgress) pendS.onProgress(m.done, m.total);
+      return;
+    }
+    if (t === 'translated') {
+      var pendT = workerState.pending[m.id];
+      if (pendT) { delete workerState.pending[m.id]; pendT.resolve(m.texts || []); }
+      return;
+    }
+    if (t === 'translate-error') {
+      var pendE = workerState.pending[m.id];
+      if (pendE) { delete workerState.pending[m.id]; pendE.reject(new Error(m.message || '推理失败')); }
+      return;
+    }
+  }
+
+  function readRememberedHost() {
+    try { return LS ? LS.getItem(HOST_KEY) : null; } catch (e) { return null; }
+  }
+
+  function loadModelInWorker(dir, ms) {
+    return ensureWorker().then(function (w) {
+      if (!w) throw workerDownErr('Worker 不可用');
+      return new Promise(function (resolve, reject) {
+        var id = workerState.seq++;
+        workerState.pending[id] = { resolve: resolve, reject: reject, kind: 'load', dir: dir };
+        var cfg = {
+          cdn: CDN_ENTRIES.slice(),
+          hosts: modelHosts(),
+          rememberedHost: readRememberedHost(),
+          tracked: TRACKED,
+          stallMs: stallMsConfig(),
+          cacheMode: hasCacheApi() ? 'cache' : (hasIdb() ? 'idb' : 'none')
+        };
+        try {
+          w.postMessage({ t: 'load', id: id, dir: dir, modelId: MODELS[dir].id, cfg: cfg });
+        } catch (e) {
+          delete workerState.pending[id];
+          reject(workerDownErr('Worker 消息发送失败：' + errText(e)));
+        }
+      });
+    }, function (e) {
+      throw workerDownErr('Worker 初始化失败：' + errText(e));
+    });
+  }
+
+  function releaseInWorker(dir) {
+    if (!workerState.worker) return Promise.resolve({ disposed: false, errors: [] });
+    return new Promise(function (resolve, reject) {
+      var id = workerState.seq++;
+      var timer = setTimeout(function () {
+        if (!workerState.pending[id]) return;
+        delete workerState.pending[id];
+        reject(new Error('Worker 释放超时'));
+      }, 60000);
+      workerState.pending[id] = {
+        resolve: function (v) { clearTimeout(timer); resolve(v); },
+        reject: function (e) { clearTimeout(timer); reject(e); }
+      };
+      try {
+        workerState.worker.postMessage({ t: 'release', id: id, dir: dir });
+      } catch (e) {
+        clearTimeout(timer);
+        delete workerState.pending[id];
+        reject(e);
+      }
+    });
+  }
+
+  function runQueueWorker(pipe, queue, dir, onProgress) {
+    var items = [];
+    for (var i = 0; i < queue.length; i++) items.push({ text: queue[i], options: genOptions(dir, queue[i]) });
+    return ensureWorker().then(function (w) {
+      if (!w) throw workerDownErr('Worker 不可用');
+      return new Promise(function (resolve, reject) {
+        var id = workerState.seq++;
+        workerState.pending[id] = {
+          resolve: function (texts) {
+            var out = new Array(texts.length);
+            for (var k = 0; k < texts.length; k++) {
+              var txt = texts[k] == null ? '' : String(texts[k]);
+              out[k] = dir === 'en-zh' ? normalizeZh(txt) : txt;
+            }
+            resolve(out);
+          },
+          reject: reject,
+          onProgress: onProgress
+        };
+        try {
+          w.postMessage({ t: 'translate', id: id, dir: dir, items: items, total: queue.length });
+        } catch (e) {
+          delete workerState.pending[id];
+          reject(workerDownErr('Worker 消息发送失败：' + errText(e)));
+        }
+      });
+    }, function (e) {
+      throw workerDownErr('Worker 不可用：' + errText(e));
+    });
+  }
+
+  /* 取消加载：Worker 模式直接 terminate（整块回收 WASM 堆）；主线程模式打标记，等不可中断步骤结束后丢弃 */
+  function cancelLoad() {
+    var loadingDirs = [];
+    for (var d in state.model) {
+      if (!Object.prototype.hasOwnProperty.call(state.model, d)) continue;
+      var mm = state.model[d];
+      if (mm.status === 'loading' || (mm.promise && !mm.pipe)) loadingDirs.push(d);
+    }
+    if (!loadingDirs.length) return;
+    state.cancelPending = true;
+    for (var i = 0; i < loadingDirs.length; i++) modelState(loadingDirs[i]).cancel = true;
+    if (state.engineMode === 'worker' && (workerState.worker || workerState.ready)) {
+      shutdownWorker(cancelErr());
+      for (var j = 0; j < loadingDirs.length; j++) {
+        var ms = modelState(loadingDirs[j]);
+        if (!ms.pipe) {
+          ms.status = 'idle';
+          ms.promise = null;
+          ms.pct = 0;
+          ms.files = {};
+          ms.file = '';
+          ms.filePct = 0;
+          ms.fileBytes = null;
+          ms.error = '';
+          ms.phase = '';
+          ms.phaseLabel = '';
+        }
+      }
+    }
+    setModelMeta('已取消加载；已下载完成的文件仍保留在浏览器缓存中，可再次点「翻译」继续。');
+    renderModelPanel();
+  }
+  function resetCancelledDirs() {
+    for (var d in state.model) {
+      if (!Object.prototype.hasOwnProperty.call(state.model, d)) continue;
+      var ms = state.model[d];
+      if (ms.cancel || ms.status === 'loading') {
+        ms.cancel = false;
+        ms.status = 'idle';
+        ms.promise = null;
+        ms.pct = 0;
+        ms.files = {};
+        ms.file = '';
+        ms.filePct = 0;
+        ms.fileBytes = null;
+        ms.phase = '';
+        ms.phaseLabel = '';
+        ms.error = '';
+      }
+    }
+    state.cancelPending = false;
+  }
+  function resetWorkerPipesToIdle() {
+    for (var d in state.model) {
+      if (!Object.prototype.hasOwnProperty.call(state.model, d)) continue;
+      var ms = state.model[d];
+      if (ms.pipe && ms.pipe.__worker) { ms.pipe = null; ms.status = 'idle'; ms.promise = null; }
+    }
+  }
+
   function modelState(dir) { return state.model[dir]; }
 
   /* ---------- 内存控制：同一时间只保留一个方向的推理管线 ----------
@@ -999,34 +1610,48 @@ a { color: var(--primary); }
     var pipe = ms.pipe;
     if (!pipe) {
       ms.promise = null;
-      if (ms.status === 'loading') ms.status = 'idle';
+      if (ms.status === 'loading') { ms.status = 'idle'; ms.cancel = false; }
       renderModelPanel();
       return false;
     }
     var disposed = false;
-    try {
-      if (typeof pipe.dispose === 'function') { await pipe.dispose(); disposed = true; }
-    } catch (e1) { noteReleaseError(ms, 'pipe.dispose', e1); }
-    if (!disposed) {
+    if (pipe.__worker) {
+      /* Worker 模式：管线在 Worker 内，通知其 dispose 并等待回执；Worker 已终止则视为随线程一起回收 */
       try {
-        if (pipe.model && typeof pipe.model.dispose === 'function') { await pipe.model.dispose(); disposed = true; }
-      } catch (e2) { noteReleaseError(ms, 'model.dispose', e2); }
-    }
-    if (!disposed) {
+        var ack = await releaseInWorker(dir);
+        disposed = !!(ack && ack.disposed);
+        var werrs = (ack && ack.errors) || [];
+        for (var wi = 0; wi < werrs.length; wi++) noteReleaseError(ms, 'worker', werrs[wi]);
+      } catch (eW) {
+        if (eW && eW.__workerDown) { disposed = false; }
+        else if (isCancelErr(eW)) { disposed = false; }
+        else noteReleaseError(ms, 'worker-release', eW);
+      }
+    } else {
       try {
-        var sessions = pipe.model && pipe.model.sessions;
-        if (sessions) {
-          for (var k in sessions) {
-            if (!Object.prototype.hasOwnProperty.call(sessions, k)) continue;
-            var h = sessions[k] && sessions[k].handler;
-            if (h && typeof h.dispose === 'function') { await h.dispose(); disposed = true; }
+        if (typeof pipe.dispose === 'function') { await pipe.dispose(); disposed = true; }
+      } catch (e1) { noteReleaseError(ms, 'pipe.dispose', e1); }
+      if (!disposed) {
+        try {
+          if (pipe.model && typeof pipe.model.dispose === 'function') { await pipe.model.dispose(); disposed = true; }
+        } catch (e2) { noteReleaseError(ms, 'model.dispose', e2); }
+      }
+      if (!disposed) {
+        try {
+          var sessions = pipe.model && pipe.model.sessions;
+          if (sessions) {
+            for (var k in sessions) {
+              if (!Object.prototype.hasOwnProperty.call(sessions, k)) continue;
+              var h = sessions[k] && sessions[k].handler;
+              if (h && typeof h.dispose === 'function') { await h.dispose(); disposed = true; }
+            }
           }
-        }
-      } catch (e3) { noteReleaseError(ms, 'handler.dispose', e3); }
+        } catch (e3) { noteReleaseError(ms, 'handler.dispose', e3); }
+      }
+      try {
+        if (pipe.tokenizer && typeof pipe.tokenizer.dispose === 'function') await pipe.tokenizer.dispose();
+      } catch (e4) { noteReleaseError(ms, 'tokenizer.dispose', e4); }
     }
-    try {
-      if (pipe.tokenizer && typeof pipe.tokenizer.dispose === 'function') await pipe.tokenizer.dispose();
-    } catch (e4) { noteReleaseError(ms, 'tokenizer.dispose', e4); }
     /* 管线能建成说明模型文件已完整取到；只要本环境有本地缓存（Cache Storage / IndexedDB），
        它们就已经落盘，释放后「已缓存」的展示与切回时的缓存命中才对得上。 */
     if (!ms.cached && (hasCacheApi() || hasIdb())) ms.cached = true;
@@ -1041,6 +1666,8 @@ a { color: var(--primary); }
     ms.filePct = 0;
     ms.fileBytes = null;
     ms.error = '';
+    ms.phase = '';
+    ms.phaseLabel = '';
     ms.released = true;
     ms.releasedAt = Date.now();
     ms.releaseCount = (ms.releaseCount || 0) + 1;
@@ -1096,44 +1723,62 @@ a { color: var(--primary); }
   function makeProgress(dir) {
     var ms = modelState(dir);
     return function (ev) {
-      if (!ev || !ev.name) return;
+      if (!ev) return;
       var name = ev.file || ev.name;
+      if (!name) return;
       var rec = ms.files[name] || (ms.files[name] = { loaded: 0, total: 0, done: false });
-      if (ev.status === 'progress') {
+      var status = ev.status;
+      var trackedSize = TRACKED[name] || 0;
+      if (status === 'progress') {
         rec.loaded = ev.loaded || 0;
-        rec.total = ev.total || rec.total || 0;
+        rec.total = ev.total || rec.total || trackedSize;
         rec.done = !!rec.total && rec.loaded >= rec.total;
-      } else if (ev.status === 'done') {
+      } else if (status === 'done') {
         rec.done = true;
+        if (!rec.total) rec.total = trackedSize;
         if (rec.total) rec.loaded = rec.total;
-      } else if (ev.status === 'initiate') {
+      } else if (status === 'initiate' || status === 'download') {
         rec.initiated = true;
+        if (!rec.total) rec.total = trackedSize;
       } else {
         return;
       }
       updateProgress(dir, name, rec);
+      if (ms.status === 'loading' && ms.phase !== 'session' && allTrackedDone(ms)) {
+        setPhase(dir, 'session', '正在解析并初始化模型（约 108MB）');
+      }
     };
   }
 
   function updateProgress(dir, currentFile, currentRec) {
     var ms = modelState(dir);
-    var total = 0, loaded = 0;
-    for (var k in TRACKED) {
-      if (!Object.prototype.hasOwnProperty.call(TRACKED, k)) continue;
-      total += TRACKED[k];
-      var r = ms.files[k];
-      if (!r) continue;
-      loaded += r.done ? TRACKED[k] : Math.min(TRACKED[k], r.loaded || 0);
-    }
+    var tot = trackedTotals(ms);
+    var total = tot.total, loaded = tot.loaded;
     ms.pct = total > 0 ? Math.min(100, Math.round(loaded / total * 100)) : 0;
+    /* 已步入解析初始化/就绪阶段：下载已完成，滞后的分文件进度消息不得把总进度拉回 100% 以下 */
+    if (ms.phase === 'session' || ms.phase === 'ready' || ms.status === 'ready') ms.pct = 100;
     ms.file = currentFile || ms.file;
     ms.filePct = currentRec && currentRec.total ? Math.round(Math.min(1, currentRec.loaded / currentRec.total) * 100) : 0;
     ms.fileBytes = currentRec ? { loaded: currentRec.loaded, total: currentRec.total } : null;
+    var now = Date.now();
+    if (!ms._sampleAt) {
+      ms._sampleAt = now;
+      ms._sampleBytes = loaded;
+    } else if (now - ms._sampleAt >= 400) {
+      var dt = (now - ms._sampleAt) / 1000;
+      var delta = loaded - (ms._sampleBytes || 0);
+      if (dt > 0 && delta >= 0) {
+        var inst = delta / 1048576 / dt;
+        ms.speed = ms.speed ? (ms.speed * 0.6 + inst * 0.4) : inst;
+      }
+      ms._sampleAt = now;
+      ms._sampleBytes = loaded;
+    }
     queuePanelRender();
   }
 
   /* ORT 会话选项：关闭 CPU 内存池与内存复用模式，释放时内存能真正归还（配合切方向释放管线） */
-  var SESSION_OPTIONS = { enableCpuMemArena: false, enableMemPattern: false };
+  var SESSION_OPTIONS = { enableCpuMemArena: false, enableMemPattern: false, executionMode: 'sequential' };
 
   async function loadPipeline(dir) {
     var ms = modelState(dir);
@@ -1155,64 +1800,41 @@ a { color: var(--primary); }
       ms.pct = 0;
       ms.files = {};
       ms.released = false;
+      ms.phase = 'engine';
+      ms.phaseLabel = '';
+      ms.loadStartedAt = Date.now();
+      ms.phaseStartedAt = Date.now();
+      ms.speed = 0;
+      ms.file = '';
+      ms.filePct = 0;
+      ms.fileBytes = null;
+      ms.retryNote = '';
+      ms.retryAt = 0;
+      ms.cancel = false;
+      ms._sampleAt = 0;
+      ms._sampleBytes = 0;
+      state.cancelPending = false;
       ms.loadCount = (ms.loadCount || 0) + 1;
+      startLoadTicker();
       renderModelPanel();
 
-      ms.promise = (async function () {
-        var model = MODELS[dir];
-        var mod = await ensureLib();
-        var env = mod.env;
-        env.allowRemoteModels = true;
-        env.allowLocalModels = false;
-        /* 优先原生 Cache Storage；非安全上下文等不可用场景回退 IndexedDB 自定义缓存 */
-        if (hasCacheApi()) {
-          env.useBrowserCache = true;
-          env.useCustomCache = false;
-          env.customCache = null;
-        } else if (hasIdb()) {
-          env.useBrowserCache = false;
-          env.useCustomCache = true;
-          env.customCache = makeIdbCache();
-        } else {
-          env.useBrowserCache = false;
-          env.useCustomCache = false;
-          env.customCache = null;
-        }
-
-        setModelMeta('正在确定模型源（huggingface.co → hf-mirror.com）…');
-        var pick = await chooseHost(model.id);
-        ms.host = pick.host;
-        ms.cached = pick.cached;
-        env.remoteHost = pick.host;
-        renderModelPanel();
-
-        await ensureWasm(mod);
-
-        setModelMeta('正在加载模型 ' + model.id + '（dtype q8，首次约 120MB，请保持联网）…');
-        var progress = makeProgress(dir);
-        var pipe;
-        try {
-          pipe = await mod.pipeline('translation', model.id, {
-            dtype: 'q8',
-            device: 'wasm',
-            session_options: SESSION_OPTIONS,
-            progress_callback: progress
-          });
-        } catch (e) {
-          throw new Error('模型加载失败：' + errText(e));
-        }
-        ms.pipe = pipe;
-        ms.status = 'ready';
-        ms.pct = 100;
-        ms.cached = pick.cached;
-        renderModelPanel();
-        return pipe;
-      })();
+      ms.promise = createModelPipeline(dir, ms);
 
       ms.promise.catch(function (e) {
-        ms.status = 'error';
-        ms.error = errText(e);
-        ms.promise = null;
+        if (isCancelErr(e)) {
+          ms.status = 'idle';
+          ms.pipe = null;
+          ms.promise = null;
+          ms.pct = 0;
+          ms.files = {};
+          ms.phase = '';
+          ms.phaseLabel = '';
+          ms.error = '';
+        } else {
+          ms.status = 'error';
+          ms.error = errText(e);
+          ms.promise = null;
+        }
         renderModelPanel();
       });
       /* 注意：返回普通对象（非 thenable），锁立即释放，后台继续下载 */
@@ -1221,6 +1843,102 @@ a { color: var(--primary); }
 
     if (started.pipe) return started.pipe;
     return started.pending;
+  }
+
+  /* 主线程路径（Worker 不可用或运行中断时的完整回退） */
+  async function loadModelOnMain(dir, ms) {
+    var model = MODELS[dir];
+    setPhase(dir, 'engine', '正在加载翻译引擎');
+    var mod = await ensureLib();
+    if (ms.cancel) throw cancelErr();
+    var env = mod.env;
+    env.allowRemoteModels = true;
+    env.allowLocalModels = false;
+    /* 优先原生 Cache Storage；非安全上下文等不可用场景回退 IndexedDB 自定义缓存 */
+    if (hasCacheApi()) {
+      env.useBrowserCache = true;
+      env.useCustomCache = false;
+      env.customCache = null;
+    } else if (hasIdb()) {
+      env.useBrowserCache = false;
+      env.useCustomCache = true;
+      env.customCache = makeIdbCache();
+    } else {
+      env.useBrowserCache = false;
+      env.useCustomCache = false;
+      env.customCache = null;
+    }
+
+    setPhase(dir, 'probe', '正在探测模型源（huggingface.co → hf-mirror.com）');
+    var pick = await chooseHost(model.id);
+    if (ms.cancel) throw cancelErr();
+    ms.host = pick.host;
+    ms.cached = pick.cached;
+    env.remoteHost = pick.host;
+    renderModelPanel();
+
+    setPhase(dir, 'wasm', '正在准备 WASM 运行库');
+    await ensureWasm(mod);
+    if (ms.cancel) throw cancelErr();
+
+    if (pick.cached) {
+      setPhase(dir, 'cache', '正在读取本地缓存模型文件');
+      setPhase(dir, 'session', '正在解析并初始化模型（约 108MB）');
+    } else {
+      setPhase(dir, 'download', '正在下载模型（首次约 120MB）');
+    }
+    var progress = makeProgress(dir);
+    var pipe;
+    try {
+      pipe = await mod.pipeline('translation', model.id, {
+        dtype: 'q8',
+        device: 'wasm',
+        session_options: SESSION_OPTIONS,
+        progress_callback: progress
+      });
+    } catch (e) {
+      throw new Error('模型加载失败：' + errText(e));
+    }
+    if (ms.cancel) {
+      /* 取消：同步 session 创建不可中断，等其结束后立刻丢弃并释放管线 */
+      try { if (typeof pipe.dispose === 'function') await pipe.dispose(); } catch (eD) {}
+      throw cancelErr();
+    }
+    ms.pipe = pipe;
+    ms.status = 'ready';
+    ms.pct = 100;
+    ms.cached = pick.cached;
+    ms.phase = 'ready';
+    ms.phaseLabel = '就绪';
+    ms.speed = 0;
+    renderModelPanel();
+    return pipe;
+  }
+
+  /* Worker 优先；Worker 初始化/运行失败（__workerDown）自动回退主线程同一流程 */
+  async function createModelPipeline(dir, ms) {
+    if (state.engineMode === 'worker') {
+      try {
+        return await loadModelInWorker(dir, ms);
+      } catch (e) {
+        if (isCancelErr(e)) throw e;
+        if (e && e.__workerDown) {
+          markMainFallback(e.message);
+          ms.pipe = null;
+          ms.files = {};
+          ms.pct = 0;
+          ms.speed = 0;
+          ms.file = '';
+          ms.filePct = 0;
+          ms.fileBytes = null;
+          ms.retryNote = '';
+          renderModelPanel();
+          return await loadModelOnMain(dir, ms);
+        }
+        throw e;
+      }
+    }
+    return await loadModelOnMain(dir, ms);
   }
 
   /* ============ 模型面板渲染 ============ */
@@ -1249,8 +1967,9 @@ a { color: var(--primary); }
           var extra = ms.fileBytes && ms.fileBytes.total
             ? '（' + fmtMB(ms.fileBytes.loaded) + ' / ' + fmtMB(ms.fileBytes.total) + ' · ' + ms.filePct + '%）'
             : '';
-          modelFile.textContent = ms.file + ' ' + extra;
+          modelFile.textContent = shortFileName(ms.file) + ' ' + extra;
         } else if (ms.status === 'error') modelFile.textContent = '加载中断';
+        else if (ms.phase === 'session') modelFile.textContent = '模型文件已就绪，正在解析权重并初始化推理会话…';
         else modelFile.textContent = '正在准备…';
       }
     }
@@ -1260,17 +1979,21 @@ a { color: var(--primary); }
       else if (ms.released) setModelMeta('该方向的模型已从内存释放以省内存；切回后会按需重新载入。');
       else setModelMeta('首次使用需联网下载模型（约 120MB），之后浏览器本地缓存，可离线复用。');
     }
+    else if (ms.status === 'loading') {
+      setModelMeta(phaseMetaText(ms) || '正在加载模型…');
+    }
     else if (ms.status === 'ready') setModelMeta(ms.cached
       ? '模型已在本地缓存并可复用；断网时可直接翻译。'
       : '模型已下载并缓存到浏览器；下次打开无需重新下载，可离线使用。');
     else if (ms.status === 'error') {
-      var retryHint = /fetch|network|Failed|加载失败|超时/i.test(ms.error || '')
+      var retryHint = /fetch|network|Failed|加载失败|超时|停顿/i.test(ms.error || '')
         ? '；已下载完成的文件仍保留在浏览器缓存中，点「重试加载」可续传'
         : '';
       setModelMeta(ms.error + retryHint);
     }
 
     if (modelRetry) modelRetry.hidden = ms.status !== 'error';
+    if (modelCancel) modelCancel.hidden = ms.status !== 'loading';
 
     if (infoHost) infoHost.textContent = ms.host ? hostOf(ms.host) : '—';
     if (infoCache) infoCache.textContent = ms.status === 'ready'
@@ -1396,6 +2119,7 @@ a { color: var(--primary); }
   /* 逐句推理：opus-mt 的 MarianTokenizer 在批量（padding）时会用非特殊 token 补齐短句，
      实测会把补齐位解码成 "!" 等噪声（"Hello, world!!!!!!!!"），因此一句一调，保证译文干净。 */
   async function runQueue(pipe, queue, dir, onProgress) {
+    if (pipe && pipe.__worker) return runQueueWorker(pipe, queue, dir, onProgress);
     var out = new Array(queue.length);
     for (var i = 0; i < queue.length; i++) {
       var text = queue[i];
@@ -1499,16 +2223,47 @@ a { color: var(--primary); }
   }
 
   function showBusy(title, detail) {
+    var withCancel = arguments.length > 2 ? !!arguments[2] : false;
     resultEl.innerHTML =
       '<div class="state-panel">' +
         '<div class="state-panel__emoji" aria-hidden="true">⏳</div>' +
         '<h2>' + esc(title) + '</h2>' +
         '<p id="busy-detail">' + esc(detail || '') + '</p>' +
+        (withCancel ? '<div class="busy-actions"><button class="btn btn--secondary btn--sm" type="button" id="busy-cancel">取消加载</button></div>' : '') +
       '</div>';
+    var bc = document.getElementById('busy-cancel');
+    if (bc) bc.addEventListener('click', function () { cancelLoad(); });
   }
   function updateBusy(detail) {
     var el = document.getElementById('busy-detail');
     if (el) el.textContent = detail;
+  }
+  function showCancelled() {
+    resultEl.innerHTML =
+      '<div class="state-panel" role="status">' +
+        '<div class="state-panel__emoji" aria-hidden="true">⏹️</div>' +
+        '<h2>已取消加载</h2>' +
+        '<p>已取消本次模型加载，可再次点击「翻译」重新开始。</p>' +
+      '</div>';
+  }
+  /* 低内存预检确认：不自动下载加载，用户确认后本次会话继续 */
+  function showLowMemConfirm(gb) {
+    resultEl.innerHTML =
+      '<div class="state-panel state-panel--confirm" role="alertdialog" aria-label="低内存加载确认">' +
+        '<div class="state-panel__emoji" aria-hidden="true">⚠️</div>' +
+        '<h2>加载前请确认</h2>' +
+        '<p>检测到设备内存较小（约 ' + esc(gb) + ' GB），神经模型加载需数百 MB 内存，可能导致卡顿或闪退。</p>' +
+        '<div class="confirm-actions">' +
+          '<button class="btn btn--primary" type="button" id="lowmem-continue">仍要加载模型</button>' +
+          '<a class="btn btn--secondary btn--sm" href="index.html#/translate">改用离线词典互译</a>' +
+        '</div>' +
+      '</div>';
+    var btn = document.getElementById('lowmem-continue');
+    if (btn) btn.addEventListener('click', function () {
+      state.lowMemAck = true;
+      try { if (LS) LS.setItem(LOWMEM_ACK_KEY, '1'); } catch (e) {}
+      doTranslate();
+    });
   }
 
   function showResult(res, meta) {
@@ -1601,14 +2356,22 @@ a { color: var(--primary); }
       return;
     }
 
+    /* v3.2.2 低内存预检：小内存设备首次点翻译先确认，不自动开始加载/下载；提交按钮保持可用 */
+    if (isLowMemory() && !lowMemAck()) {
+      showLowMemConfirm(deviceMemoryGB());
+      return;
+    }
+
     setBusy(true);
+    state.cancelPending = false;
     var t0 = (window.performance && performance.now) ? performance.now() : Date.now();
     try {
       var ms = modelState(dir);
       if (!ms.pipe) {
-        showBusy('正在加载翻译模型…', '首次使用需从网络下载约 120MB 模型，下载后浏览器会自动缓存。');
+        showBusy('正在加载翻译模型…', '首次使用需从网络下载约 120MB 模型，下载后浏览器会自动缓存。', true);
         await loadPipeline(dir);
       }
+      if (!ms.pipe) throw new Error('模型未就绪，请重试');
       var planInfo = buildPlan(text, dir);
       if (!planInfo.queue.length) {
         setError(c.empty);
@@ -1616,7 +2379,7 @@ a { color: var(--primary); }
         setBusy(false);
         return;
       }
-      showBusy('正在翻译…', '共 ' + planInfo.queue.length + ' 句（相同句子自动复用，结果按原段落拼回）。');
+      showBusy('正在翻译…', '共 ' + planInfo.queue.length + ' 句（相同句子自动复用，结果按原段落拼回）。', false);
       var pipe = ms.pipe;
       var translated = await runQueue(pipe, planInfo.queue, dir, function (done, total) {
         updateBusy('已完成 ' + done + ' / ' + total + ' 句…');
@@ -1636,10 +2399,23 @@ a { color: var(--primary); }
       };
       showResult(state.result, { host: ms.host || (ms.host = '') });
     } catch (e) {
-      var em = errText(e);
-      showError(em, true);
-      var st = modelState(dir);
-      if (st.status === 'error') { /* 面板已显示 */ }
+      if (isCancelErr(e)) {
+        resetCancelledDirs();
+        showCancelled();
+        setModelMeta('已取消加载；已下载完成的文件仍保留在浏览器缓存中，可再次点「翻译」继续。');
+        renderModelPanel();
+      } else if (e && e.__workerDown && !state.fallbackRetried) {
+        /* Worker 运行中断：自动切主线程并重试一次（不反复闪烁） */
+        state.fallbackRetried = true;
+        markMainFallback(e.message);
+        resetWorkerPipesToIdle();
+        setBusy(false);
+        renderModelPanel();
+        setTimeout(function () { state.fallbackRetried = false; doTranslate(); }, 0);
+        return;
+      } else {
+        showError(errText(e), true);
+      }
     } finally {
       setBusy(false);
       /* 翻译期间可能切过方向（自动识别 / 页签）：本次结束后再释放非当前方向的管线 */
@@ -1659,6 +2435,12 @@ a { color: var(--primary); }
     ms.promise = null;
     ms.pipe = null;
     ms.released = false;
+    ms.phase = '';
+    ms.phaseLabel = '';
+    ms.cancel = false;
+    ms.retryNote = '';
+    ms.retryAt = 0;
+    ms.speed = 0;
     renderModelPanel();
     if (input.value && input.value.trim()) doTranslate();
   }
@@ -1711,11 +2493,18 @@ a { color: var(--primary); }
     }
   });
   if (modelRetry) modelRetry.addEventListener('click', function () { retryModel(); });
+  if (modelCancel) modelCancel.addEventListener('click', function () { cancelLoad(); });
 
   /* 运行环境自检：WebAssembly 缺失时明确提示；无任何本地缓存时告知每次需联网；小内存设备给出改道提示 */
   function checkEnv() {
+    if (!workerSupported()) {
+      state.engineMode = 'main';
+      state.fallbackReason = '环境不支持 Web Worker';
+    }
+    updateModeUI();
     if (isLowMemory()) {
       state.lowMemory = true;
+      if (lowMemAck()) state.lowMemAck = true;
       if (lowMemTip) {
         lowMemTip.innerHTML =
           '<strong>检测到设备内存较小（约 ' + esc(deviceMemoryGB()) + ' GB）</strong>' +
@@ -1753,6 +2542,18 @@ a { color: var(--primary); }
       released: !!m.released,
       host: m.host,
       error: m.error,
+      phase: m.phase,
+      phaseLabel: m.phaseLabel,
+      retryNote: m.retryNote || '',
+      pct: m.pct || 0,
+      file: m.file || '',
+      filesDone: (function () {
+        var out = [];
+        for (var k in m.files) {
+          if (Object.prototype.hasOwnProperty.call(m.files, k) && m.files[k] && m.files[k].done) out.push(k);
+        }
+        return out;
+      })(),
       loadCount: m.loadCount || 0,
       releaseCount: m.releaseCount || 0,
       releaseErrors: (m.releaseErrors || []).slice(0)
@@ -1790,6 +2591,14 @@ a { color: var(--primary); }
         modelPct: ms.pct,
         modelError: ms.error,
         hasPipe: !!ms.pipe,
+        /* v3.2.2：运行模式 / 阶段 / 取消 / 停顿配置 */
+        engineMode: state.engineMode,
+        fallbackReason: state.fallbackReason || '',
+        workerAlive: !!workerState.worker,
+        phase: ms.phase || '',
+        cancelled: !!state.cancelPending,
+        stallMs: stallMsConfig(),
+        lowMemAck: lowMemAck(),
         /* 内存优化相关的只读快照：当前持有哪些方向的管线、哪些方向已释放、是否小内存设备 */
         pipesLoaded: dirsWith('pipe'),
         released: dirsWith('released'),
@@ -1806,6 +2615,9 @@ a { color: var(--primary); }
     release: function (dir) { return releasePipeline(dir || activeDir()); },
     releaseStale: function () { return releaseStalePipelines(); },
     translate: doTranslate,
+    cancelLoad: cancelLoad,
+    setStallMs: setStallMs,
+    engineMode: function () { return state.engineMode; },
     setGenOptions: function (o) { gen = o || {}; },
     maxNewTokens: maxNewTokens,
     splitSentences: splitSentences,
@@ -1821,5 +2633,908 @@ a { color: var(--primary); }
 <script type="text/plain" id="ort-mjs-inline">__ORT_MJS_INLINE__</script>
 <!-- ORT wasm 二进制 ort-wasm-simd-threaded.jsep.wasm（gzip 后 base64，构建脚本注入） -->
 <script type="text/plain" id="ort-wasm-gz-inline">__ORT_WASM_GZ__</script>
+
+<!-- ============ 神经翻译 Worker 源码（v3.2.2：加载与推理迁入 Web Worker） ============
+     主线程首次加载模型时才用 Blob URL + { type: 'module' } 创建；页面打开不创建、不发起任何自动网络请求。
+     约束：Worker 内不访问 document / window / localStorage，所有配置由主线程参数传入；
+     内嵌 base64（tfjs / ort mjs / wasm gz）仅在 CDN 不可用时由主线程按需 postMessage 传入，解码后立即丢弃引用。 -->
+<script type="text/plain" id="neural-worker-src">
+/*!
+ * WordQuery · 神经翻译 Worker（内嵌源码，Blob module worker 执行）
+ */
+'use strict';
+
+var PROTO = 1;
+var CACHE_NAME = 'transformers-cache';
+var IDB_NAME = 'wq-neural-cache';
+var IDB_STORE = 'files';
+var PROBE_TIMEOUT = 4000;
+var CDN_TIMEOUT = 12000;
+var STALL_MS = 30000;
+var MAX_RETRIES = 2; /* 每个请求在首次之外最多再自动重试 2 次 */
+
+/* ORT 会话选项：关闭 CPU 内存池与内存复用模式，释放时内存能真正归还；顺序执行降低并发内存尖峰 */
+var SESSION_OPTIONS = { enableCpuMemArena: false, enableMemPattern: false, executionMode: 'sequential' };
+
+var NATIVE_FETCH = (typeof self.fetch === 'function') ? self.fetch.bind(self) : null;
+
+var CFG = { cdn: [], hosts: [], rememberedHost: null, tracked: {}, stallMs: STALL_MS, cacheMode: 'none' };
+var TRACKED = {};
+var CURRENT_ID = 0;
+var CURRENT_DIR = '';
+var STALL_LIMIT = STALL_MS;
+
+var lib = { status: 'idle', source: null, cdnBase: null, label: '', mod: null, promise: null };
+var wasmState = { mode: null, label: '', paths: null };
+var pipes = {};
+var idbPromise = null;
+var inlineSeq = 1;
+var inlinePending = {};
+var opChain = Promise.resolve();
+var stopped = false;
+
+/* ============ 基础工具 ============ */
+function post(msg) {
+  if (stopped) return;
+  try { self.postMessage(msg); } catch (e) {}
+}
+function errText(e) {
+  if (!e) return '未知错误';
+  if (typeof e === 'string') return e;
+  try { if (e.message) return String(e.message); } catch (e2) {}
+  return String(e);
+}
+function withTimeout(promise, ms, msg) {
+  return new Promise(function (resolve, reject) {
+    var done = false;
+    var timer = setTimeout(function () { if (!done) { done = true; reject(new Error(msg || 'timeout')); } }, ms);
+    Promise.resolve(promise).then(function (v) {
+      if (done) return;
+      done = true; clearTimeout(timer); resolve(v);
+    }, function (e) {
+      if (done) return;
+      done = true; clearTimeout(timer); reject(e);
+    });
+  });
+}
+function hostOf(url) {
+  try { return new URL(url).host; } catch (e) { return String(url).replace(/^https?:\/\//, '').split('/')[0]; }
+}
+function fmtMB(bytes) { return (bytes / 1048576).toFixed(1) + ' MB'; }
+function abortError() {
+  try { return new DOMException('The operation was aborted.', 'AbortError'); }
+  catch (e) { var er = new Error('aborted'); er.name = 'AbortError'; return er; }
+}
+function isAbortError(e) {
+  return !!e && (e.name === 'AbortError' || /aborted/i.test(String(e.message || e)));
+}
+function b64ToBytes(b64) {
+  var clean = String(b64 || '').trim();
+  var bin = atob(clean);
+  var len = bin.length;
+  var out = new Uint8Array(len);
+  for (var i = 0; i < len; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function gunzip(bytes) {
+  if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('DecompressionStream 不可用'));
+  var ds = new DecompressionStream('gzip');
+  var stream = new Blob([bytes]).stream().pipeThrough(ds);
+  return new Response(stream).arrayBuffer().then(function (ab) { return new Uint8Array(ab); });
+}
+
+/* ============ 内嵌资源按需取用（主线程 postMessage 传入 base64） ============ */
+function needInline(kind) {
+  return new Promise(function (resolve) {
+    if (stopped) { resolve(''); return; }
+    var req = inlineSeq++;
+    inlinePending[req] = function (b64) { resolve(b64 || ''); };
+    post({ t: 'need-inline', req: req, kind: kind });
+  });
+}
+
+/* ============ 下载停顿超时（30s 静默）+ 自动重试 ============
+   仅对 Worker 内的 http(s) 下载请求加装：
+   - 等待响应头、读取每个响应体 chunk 都挂一个 STALL_LIMIT 静默计时器，收到数据即重置；
+   - 超时中止本次请求（AbortController）并自动重试（最多 MAX_RETRIES 次）；
+   - 重试从已交付字节处继续：优先 Range: bytes=N-（206 直接续传），不支持 Range（200）时流式跳过前 N 字节，
+     因此调用方看到的始终是完整、单调递增的同一份字节流，进度不回退、不重复；
+   - 保留 referrerPolicy: 'no-referrer' 与调用方 signal；transforms 的 progress 读流不受影响（content-length 原样保留）。 */
+function fileLabel(url) {
+  var u = String(url || '');
+  if (/encoder_model/.test(u)) return 'encoder 模型';
+  if (/decoder_model/.test(u)) return 'decoder 模型';
+  if (/tokenizer\.json/.test(u)) return 'tokenizer';
+  if (/tokenizer_config/.test(u)) return 'tokenizer 配置';
+  if (/generation_config/.test(u)) return 'generation config';
+  if (/config\.json/.test(u)) return 'config';
+  if (/ort-wasm.*\.wasm/i.test(u)) return 'WASM 运行库';
+  if (/ort-wasm.*\.mjs/i.test(u)) return 'WASM 胶水模块';
+  var m = /\/([^\/?#]+\.(?:onnx|json|js|mjs|wasm))(?:[?#]|$)/.exec(u);
+  return m ? m[1] : '模型文件';
+}
+function stallSecondsText(ms) {
+  var s = ms / 1000;
+  return (s >= 10 ? Math.round(s) : Math.round(s * 10) / 10) + ' 秒';
+}
+function stallErr(message) {
+  var e = new Error(message);
+  e.__stall = true;
+  return e;
+}
+function noteStallRetry(label, reason) {
+  post({
+    t: 'stall-retry', id: CURRENT_ID, dir: CURRENT_DIR, file: label, reason: reason,
+    message: '下载 ' + label + ' ' + reason + '，正在自动重试…'
+  });
+}
+function finalStallMessage(label, reason) {
+  return '下载 ' + label + ' ' + reason + '，已自动重试 ' + MAX_RETRIES + ' 次仍未完成';
+}
+function raceStall(promise, ctrl, stallMs) {
+  return new Promise(function (resolve, reject) {
+    var done = false;
+    var timer = setTimeout(function () {
+      if (done) return;
+      done = true;
+      try { if (ctrl) ctrl.abort(); } catch (e) {}
+      reject(stallErr('停顿超过 ' + stallSecondsText(stallMs)));
+    }, stallMs);
+    Promise.resolve(promise).then(function (v) {
+      if (done) return;
+      done = true; clearTimeout(timer); resolve(v);
+    }, function (e) {
+      if (done) return;
+      done = true; clearTimeout(timer); reject(e);
+    });
+  });
+}
+
+function fetchHeadWithStall(url, init) {
+  var stallMs = STALL_LIMIT;
+  var retriesLeft = MAX_RETRIES;
+  var callerSignal = init && init.signal;
+  var baseInit = {};
+  if (init) for (var k in init) if (Object.prototype.hasOwnProperty.call(init, k)) baseInit[k] = init[k];
+  baseInit.method = 'HEAD';
+  baseInit.referrerPolicy = baseInit.referrerPolicy || 'no-referrer';
+  baseInit.signal = null;
+  return new Promise(function (resolve, reject) {
+    (async function () {
+      while (true) {
+        if (callerSignal && callerSignal.aborted) throw abortError();
+        var o = {};
+        for (var k2 in baseInit) if (Object.prototype.hasOwnProperty.call(baseInit, k2)) o[k2] = baseInit[k2];
+        var ctrl = null;
+        try { if (typeof AbortController !== 'undefined') { ctrl = new AbortController(); o.signal = ctrl.signal; } } catch (e) {}
+        if (callerSignal) {
+          if (callerSignal.aborted) throw abortError();
+          callerSignal.addEventListener('abort', function () { try { if (ctrl) ctrl.abort(); } catch (eA) {} });
+        }
+        var p = NATIVE_FETCH(url, o);
+        try {
+          var res = await raceStall(p, ctrl, stallMs);
+          return res;
+        } catch (e) {
+          if (callerSignal && callerSignal.aborted) throw abortError();
+          if (retriesLeft > 0) { retriesLeft--; noteStallRetry(fileLabel(url), e && e.__stall ? ('停顿超过 ' + stallSecondsText(stallMs)) : ('网络异常（' + errText(e) + '）')); continue; }
+          throw e && e.__stall ? new Error(finalStallMessage(fileLabel(url), '停顿超过 ' + stallSecondsText(stallMs))) : e;
+        }
+      }
+    })().then(resolve, reject);
+  });
+}
+
+function fetchWithStall(url, init) {
+  var stallMs = STALL_LIMIT;
+  var retriesLeft = MAX_RETRIES;
+  var label = fileLabel(url);
+  var callerSignal = init && init.signal;
+  var baseInit = {};
+  if (init) for (var k in init) if (Object.prototype.hasOwnProperty.call(init, k)) baseInit[k] = init[k];
+  baseInit.referrerPolicy = baseInit.referrerPolicy || 'no-referrer';
+  baseInit.signal = null;
+
+  var emitted = 0;
+  var attempts = 0;
+  var closed = false;
+  var activeCtrl = null;
+  var activeReader = null;
+  var streamController = null;
+
+  function startRaw(withRange) {
+    var o = {};
+    for (var k2 in baseInit) if (Object.prototype.hasOwnProperty.call(baseInit, k2)) o[k2] = baseInit[k2];
+    var headers = new Headers(baseInit.headers || undefined);
+    if (withRange && emitted > 0) headers.set('Range', 'bytes=' + emitted + '-');
+    o.headers = headers;
+    var ctrl = null;
+    try { if (typeof AbortController !== 'undefined') { ctrl = new AbortController(); o.signal = ctrl.signal; } } catch (e) {}
+    return { ctrl: ctrl, promise: NATIVE_FETCH(url, o) };
+  }
+  function cancelActive() {
+    try { if (activeCtrl) activeCtrl.abort(); } catch (e) {}
+    try { if (activeReader) activeReader.cancel().catch(function () {}); } catch (e) {}
+  }
+
+  return new Promise(function (resolveOuter, rejectOuter) {
+    var outerSettled = false;
+    function onCallerAbort() {
+      closed = true;
+      cancelActive();
+      if (streamController) { try { streamController.error(abortError()); } catch (e) {} }
+      else if (!outerSettled) { outerSettled = true; rejectOuter(abortError()); }
+    }
+    if (callerSignal) {
+      if (callerSignal.aborted) { rejectOuter(abortError()); return; }
+      try { callerSignal.addEventListener('abort', onCallerAbort); } catch (e) {}
+    }
+    function detach() {
+      if (callerSignal) { try { callerSignal.removeEventListener('abort', onCallerAbort); } catch (e) {} }
+    }
+
+    /* 1) 先拿到响应头（同样受静默超时约束） */
+    (async function headerPhase() {
+      while (true) {
+        if (closed) throw abortError();
+        attempts++;
+        var req = startRaw(false);
+        activeCtrl = req.ctrl;
+        var res;
+        try {
+          res = await raceStall(req.promise, req.ctrl, stallMs);
+        } catch (e) {
+          if (closed || isAbortError(e)) throw abortError();
+          var reason = e && e.__stall ? ('停顿超过 ' + stallSecondsText(stallMs)) : ('网络异常（' + errText(e) + '）');
+          if (retriesLeft > 0) { retriesLeft--; noteStallRetry(label, reason); continue; }
+          throw new Error(finalStallMessage(label, reason));
+        }
+        return res;
+      }
+    })().then(function (res) {
+      if (closed) { cancelActive(); detach(); return; }
+      /* 非 2xx：原样交给调用方判定，不重试 */
+      if (!res.ok || !res.body) {
+        detach();
+        if (!outerSettled) { outerSettled = true; resolveOuter(res); }
+        return;
+      }
+      var state = {
+        reader: res.body.getReader(),
+        ctrl: activeCtrl,
+        skip: 0,
+        expectLen: 0
+      };
+      activeReader = state.reader;
+      try { state.expectLen = parseInt(res.headers.get('content-length') || '0', 10) || 0; } catch (eH) { state.expectLen = 0; }
+
+      async function pullMore() {
+        while (true) {
+          if (closed) throw abortError();
+          if (!state.reader) {
+            /* 重新发起请求，从已交付字节处续传 */
+            attempts++;
+            var req2 = startRaw(true);
+            activeCtrl = req2.ctrl;
+            var res2;
+            try {
+              res2 = await raceStall(req2.promise, req2.ctrl, stallMs);
+            } catch (e2) {
+              if (closed || isAbortError(e2)) throw abortError();
+              var r2 = e2 && e2.__stall ? ('停顿超过 ' + stallSecondsText(stallMs)) : ('网络异常（' + errText(e2) + '）');
+              if (retriesLeft > 0) { retriesLeft--; noteStallRetry(label, r2); continue; }
+              throw new Error(finalStallMessage(label, r2));
+            }
+            if (!res2.ok) throw new Error('重试下载 ' + label + ' 失败：HTTP ' + res2.status);
+            if (!res2.body) throw new Error('重试下载 ' + label + ' 失败：响应无内容');
+            state.reader = res2.body.getReader();
+            state.ctrl = req2.ctrl;
+            state.skip = res2.status === 206 ? 0 : emitted;
+            activeReader = state.reader;
+          }
+          var chunk;
+          try {
+            chunk = await raceStall(state.reader.read(), state.ctrl, stallMs);
+          } catch (e3) {
+            if (closed || isAbortError(e3)) throw abortError();
+            var r3 = e3 && e3.__stall ? ('停顿超过 ' + stallSecondsText(stallMs)) : ('网络中断（' + errText(e3) + '）');
+            try { state.reader.cancel().catch(function () {}); } catch (eC) {}
+            state.reader = null;
+            if (retriesLeft > 0) { retriesLeft--; noteStallRetry(label, r3); continue; }
+            throw new Error(finalStallMessage(label, r3));
+          }
+          if (chunk.done) {
+            if (state.expectLen > 0 && emitted < state.expectLen) {
+              state.reader = null;
+              var r4 = '提前中断（' + emitted + ' / ' + state.expectLen + ' 字节）';
+              if (retriesLeft > 0) { retriesLeft--; noteStallRetry(label, r4); continue; }
+              throw new Error(finalStallMessage(label, r4));
+            }
+            return null;
+          }
+          var val = chunk.value;
+          if (state.skip > 0) {
+            var ln = val ? val.length : 0;
+            if (ln <= state.skip) { state.skip -= ln; continue; }
+            val = val.subarray ? val.subarray(state.skip) : val.slice(state.skip);
+            state.skip = 0;
+          }
+          if (val && val.length) {
+            emitted += val.length;
+            return val;
+          }
+        }
+      }
+
+      var stream = new ReadableStream({
+        pull: function (controller) {
+          streamController = controller;
+          return pullMore().then(function (val) {
+            if (val === null) {
+              detach();
+              try { controller.close(); } catch (e) {}
+            } else {
+              try { controller.enqueue(val); } catch (e) {}
+            }
+          }, function (err) {
+            detach();
+            try { controller.error(err); } catch (e) {}
+          });
+        },
+        cancel: function () {
+          closed = true;
+          cancelActive();
+          detach();
+        }
+      });
+      var headers = new Headers();
+      try { res.headers.forEach(function (v, key) { headers.set(key, v); }); } catch (e) {}
+      if (!outerSettled) {
+        outerSettled = true;
+        try {
+          resolveOuter(new Response(stream, { status: res.status, statusText: res.statusText, headers: headers }));
+        } catch (e) {
+          rejectOuter(e);
+        }
+      }
+    }, function (err) {
+      detach();
+      if (!outerSettled) { outerSettled = true; rejectOuter(err); }
+    });
+  });
+}
+
+function guardedFetch(input, init) {
+  try {
+    if (typeof input !== 'string') return NATIVE_FETCH(input, init);
+    if (!/^https?:\/\//i.test(input) || !NATIVE_FETCH) return NATIVE_FETCH(input, init);
+    var method = String((init && init.method) || 'GET').toUpperCase();
+    if (method === 'HEAD') return fetchHeadWithStall(input, init);
+    return fetchWithStall(input, init);
+  } catch (e) {
+    return NATIVE_FETCH(input, init);
+  }
+}
+if (NATIVE_FETCH) self.fetch = guardedFetch;
+
+/* ============ 缓存（与主线程一致：Cache Storage 优先，回退 IndexedDB customCache） ============ */
+function hasIdb() { return typeof indexedDB !== 'undefined'; }
+function idbOpen() {
+  if (idbPromise) return idbPromise;
+  idbPromise = new Promise(function (resolve) {
+    if (!hasIdb()) { resolve(null); return; }
+    try {
+      var req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = function () {
+        var db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { resolve(null); };
+      req.onblocked = function () { resolve(null); };
+    } catch (e) { resolve(null); }
+  });
+  return idbPromise;
+}
+function idbGet(key) {
+  return idbOpen().then(function (db) {
+    if (!db) return null;
+    return new Promise(function (resolve) {
+      try {
+        var tx = db.transaction(IDB_STORE, 'readonly');
+        var req = tx.objectStore(IDB_STORE).get(key);
+        req.onsuccess = function () { resolve(req.result || null); };
+        req.onerror = function () { resolve(null); };
+      } catch (e) { resolve(null); }
+    });
+  });
+}
+function idbPut(key, rec) {
+  return idbOpen().then(function (db) {
+    if (!db) return false;
+    return new Promise(function (resolve) {
+      try {
+        var tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(rec, key);
+        tx.oncomplete = function () { resolve(true); };
+        tx.onerror = function () { resolve(false); };
+        tx.onabort = function () { resolve(false); };
+      } catch (e) { resolve(false); }
+    });
+  });
+}
+function idbKeys() {
+  return idbOpen().then(function (db) {
+    if (!db) return [];
+    return new Promise(function (resolve) {
+      try {
+        var tx = db.transaction(IDB_STORE, 'readonly');
+        var req = tx.objectStore(IDB_STORE).getAllKeys();
+        req.onsuccess = function () { resolve(req.result || []); };
+        req.onerror = function () { resolve([]); };
+      } catch (e) { resolve([]); }
+    });
+  });
+}
+function makeIdbCache() {
+  function keyOf(request) {
+    if (typeof request === 'string') return request;
+    if (request && request.url) return request.url;
+    return String(request);
+  }
+  return {
+    match: function (request) {
+      return idbGet(keyOf(request)).then(function (rec) {
+        if (!rec || !rec.body) return undefined;
+        var headers = new Headers();
+        if (rec.headers) {
+          for (var i = 0; i < rec.headers.length; i++) {
+            try { headers.set(rec.headers[i][0], rec.headers[i][1]); } catch (e) {}
+          }
+        }
+        try {
+          return new Response(rec.body, { status: rec.status || 200, statusText: rec.statusText || 'OK', headers: headers });
+        } catch (e) { return undefined; }
+      });
+    },
+    put: function (request, response) {
+      if (!response) return Promise.resolve();
+      var src;
+      try { src = response.clone ? response.clone() : response; } catch (e) { src = response; }
+      return src.arrayBuffer().then(function (buf) {
+        var headers = [];
+        try {
+          if (response.headers && response.headers.forEach) {
+            response.headers.forEach(function (v, k) { headers.push([k, v]); });
+          }
+        } catch (e) {}
+        return idbPut(keyOf(request), {
+          body: buf, status: response.status || 200, statusText: response.statusText || 'OK',
+          headers: headers, ts: Date.now()
+        });
+      }).catch(function () {});
+    }
+  };
+}
+
+async function cachedUrls() {
+  var urls = [];
+  if (CFG.cacheMode === 'cache' && typeof caches !== 'undefined' && caches.open) {
+    try {
+      var cache = await caches.open(CACHE_NAME);
+      var keys = await cache.keys();
+      urls = keys.map(function (r) { return r.url || ''; });
+    } catch (e) { urls = []; }
+  }
+  if (!urls.length && CFG.cacheMode === 'idb' && hasIdb()) {
+    try { urls = await idbKeys(); } catch (e2) { urls = []; }
+  }
+  return urls;
+}
+async function cachedHostFor(modelId) {
+  var urls = await cachedUrls();
+  if (!urls.length) return null;
+  var hosts = CFG.hosts || [];
+  for (var i = 0; i < hosts.length; i++) {
+    var host = hosts[i];
+    var prefix = host + modelId + '/resolve/main/';
+    var hasEnc = false, hasDec = false;
+    for (var k = 0; k < urls.length; k++) {
+      if (urls[k].indexOf(prefix) !== 0) continue;
+      var rest = urls[k].slice(prefix.length);
+      if (rest.indexOf('onnx/encoder_model') === 0) hasEnc = true;
+      if (rest.indexOf('onnx/decoder_model_merged') === 0) hasDec = true;
+    }
+    if (hasEnc && hasDec) return host;
+  }
+  return null;
+}
+function probeHostOnce(host, modelId, timeout) {
+  var url = host + modelId + '/resolve/main/config.json';
+  var ctrl = new AbortController();
+  var timer = setTimeout(function () { ctrl.abort(); }, timeout || PROBE_TIMEOUT);
+  return NATIVE_FETCH(url, { method: 'GET', mode: 'cors', cache: 'no-store', referrerPolicy: 'no-referrer', signal: ctrl.signal })
+    .then(function (res) { return res.ok ? res.text() : Promise.reject(new Error('HTTP ' + res.status)); })
+    .then(function () { clearTimeout(timer); return true; })
+    .catch(function () { clearTimeout(timer); return false; });
+}
+async function probeHost(host, modelId, attempts) {
+  var tries = attempts || 3;
+  var timeout = tries > 2 ? PROBE_TIMEOUT : 3500;
+  for (var i = 0; i < tries; i++) {
+    if (await probeHostOnce(host, modelId, timeout)) return true;
+    if (i < tries - 1) await new Promise(function (r) { setTimeout(r, 400 + i * 400); });
+  }
+  return false;
+}
+async function chooseHost(modelId) {
+  var cachedHost = await cachedHostFor(modelId);
+  if (cachedHost) return { host: cachedHost, cached: true, remember: false };
+  var order = (CFG.hosts || []).slice();
+  var remembered = CFG.rememberedHost;
+  if (remembered && order.indexOf(remembered) > 0) {
+    order.splice(order.indexOf(remembered), 1);
+    order.unshift(remembered);
+  }
+  for (var i = 0; i < order.length; i++) {
+    var ok = await probeHost(order[i], modelId, i === 0 ? 2 : 3);
+    if (ok) return { host: order[i], cached: false, remember: true };
+  }
+  throw new Error('模型源不可达（' + order.map(hostOf).join(' / ') + ' 均无法访问）。首次使用需联网下载模型，请检查网络后重试。');
+}
+
+/* ============ 引擎与 WASM ============ */
+function onnxWasmEnv(mod) {
+  var env = mod.env;
+  if (!env.backends) env.backends = {};
+  if (!env.backends.onnx) env.backends.onnx = {};
+  if (!env.backends.onnx.wasm) env.backends.onnx.wasm = {};
+  return env.backends.onnx.wasm;
+}
+function headOk(url, ms) {
+  var ctrl = new AbortController();
+  var timer = setTimeout(function () { ctrl.abort(); }, ms || PROBE_TIMEOUT);
+  return fetch(url, { method: 'HEAD', signal: ctrl.signal, mode: 'cors', cache: 'no-store' })
+    .then(function (res) { return !!res && res.ok; })
+    .catch(function () { return false; })
+    .then(function (ok) { clearTimeout(timer); return ok; });
+}
+
+async function ensureLib(id, dir) {
+  if (lib.status === 'ready' && lib.mod) {
+    post({ t: 'lib', id: id, dir: dir, status: 'ready', source: lib.source, label: lib.label });
+    return lib.mod;
+  }
+  if (lib.promise) return lib.promise;
+  lib.promise = (async function () {
+    var lastErr = null;
+    for (var i = 0; i < CFG.cdn.length; i++) {
+      var entry = CFG.cdn[i];
+      var label = '正在加载（CDN ' + (i + 1) + '/' + CFG.cdn.length + '）…';
+      post({ t: 'lib', id: id, dir: dir, status: 'loading', label: label + ' ' + hostOf(entry), phaseLabel: label });
+      try {
+        var mod = await withTimeout(import(/* webpackIgnore: true */ entry), CDN_TIMEOUT, 'CDN 超时');
+        if (!mod || !mod.pipeline || !mod.env) throw new Error('CDN 模块不完整');
+        lib.source = 'cdn';
+        lib.cdnBase = entry;
+        lib.status = 'ready';
+        lib.mod = mod;
+        lib.label = 'CDN · ' + hostOf(entry);
+        post({ t: 'lib', id: id, dir: dir, status: 'ready', source: 'cdn', label: lib.label });
+        return mod;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    post({ t: 'lib', id: id, dir: dir, status: 'loading', label: '正在加载内嵌引擎…', phaseLabel: '正在加载内嵌引擎…' });
+    var b64 = await needInline('tfjs');
+    if (!b64) throw new Error('页面内嵌引擎缺失' + (lastErr ? '，且 CDN 不可用：' + errText(lastErr) : ''));
+    var bytes = b64ToBytes(b64);
+    b64 = null;
+    var blob = new Blob([bytes], { type: 'text/javascript' });
+    bytes = null;
+    var url = URL.createObjectURL(blob);
+    blob = null;
+    var inlineMod;
+    try {
+      inlineMod = await import(/* webpackIgnore: true */ url);
+    } finally {
+      setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 30000);
+    }
+    if (!inlineMod || !inlineMod.pipeline || !inlineMod.env) throw new Error('页面内嵌引擎无法执行');
+    lib.source = 'inline';
+    lib.cdnBase = null;
+    lib.status = 'ready';
+    lib.mod = inlineMod;
+    lib.label = '页面内嵌（CDN 不可用）';
+    post({ t: 'lib', id: id, dir: dir, status: 'ready', source: 'inline', label: lib.label });
+    return inlineMod;
+  })();
+  lib.promise.catch(function (e) {
+    lib.promise = null;
+    lib.status = 'error';
+    post({ t: 'lib', status: 'error', label: errText(e) });
+  });
+  return lib.promise;
+}
+
+async function ensureWasm(mod, id, dir) {
+  var wasm = onnxWasmEnv(mod);
+  wasm.numThreads = 1;
+  if (wasmState.mode && wasmState.paths) {
+    wasm.wasmPaths = wasmState.paths;
+    post({ t: 'wasm', id: id, dir: dir, mode: wasmState.mode, label: wasmState.label });
+    return wasm;
+  }
+  if (lib.source === 'cdn' && lib.cdnBase) {
+    post({ t: 'wasm', id: id, dir: dir, mode: null, label: '探测 CDN WASM…' });
+    var base = lib.cdnBase + '/dist/';
+    var ok = await headOk(base + 'ort-wasm-simd-threaded.jsep.mjs', 3000);
+    if (ok) {
+      wasm.wasmPaths = base;
+      wasmState.mode = 'cdn';
+      wasmState.paths = base;
+      wasmState.label = 'CDN · ' + hostOf(base);
+      post({ t: 'wasm', id: id, dir: dir, mode: 'cdn', label: wasmState.label });
+      return wasm;
+    }
+  }
+  post({ t: 'wasm', id: id, dir: dir, mode: null, label: '正在准备内嵌 WASM（约 21MB，解压后使用）…' });
+  var mjsB64 = await needInline('mjs');
+  var wasmB64 = await needInline('wasm');
+  if (!mjsB64 || !wasmB64) throw new Error('页面内嵌 WASM 运行库缺失');
+  var mjsBytes = b64ToBytes(mjsB64);
+  mjsB64 = null;
+  var mjsBlob = new Blob([mjsBytes], { type: 'text/javascript' });
+  mjsBytes = null;
+  var gzBytes = b64ToBytes(wasmB64);
+  wasmB64 = null;
+  var wasmBytes = await gunzip(gzBytes);
+  gzBytes = null;
+  var wasmBlob = new Blob([wasmBytes], { type: 'application/wasm' });
+  var mjsUrl = URL.createObjectURL(mjsBlob);
+  mjsBlob = null;
+  var wasmUrl = URL.createObjectURL(wasmBlob);
+  wasmBlob = null;
+  wasmState.paths = { mjs: mjsUrl, wasm: wasmUrl };
+  wasm.wasmPaths = wasmState.paths;
+  wasmState.mode = 'inline';
+  wasmState.label = '页面内嵌（解压 ' + fmtMB(wasmBytes.length) + '）';
+  wasmBytes = null;
+  post({ t: 'wasm', id: id, dir: dir, mode: 'inline', label: wasmState.label });
+  return wasm;
+}
+
+/* ============ 进度与阶段 ============ */
+function trackedAllDone(files) {
+  var total = 0, loaded = 0;
+  for (var k in TRACKED) {
+    if (!Object.prototype.hasOwnProperty.call(TRACKED, k)) continue;
+    total += TRACKED[k];
+    var r = files[k];
+    if (!r) continue;
+    loaded += r.done ? TRACKED[k] : Math.min(TRACKED[k], r.loaded || 0);
+  }
+  return total > 0 && loaded >= total;
+}
+function makeProgress(id, dir) {
+  var files = {};
+  var lastSent = {};
+  var sessionSent = false;
+  return function (ev) {
+    if (!ev) return;
+    var name = ev.file || ev.name;
+    if (!name) return;
+    var rec = files[name] || (files[name] = { loaded: 0, total: 0, done: false });
+    var status = ev.status;
+    var trackedSize = TRACKED[name] || 0;
+    if (status === 'progress') {
+      rec.loaded = ev.loaded || 0;
+      rec.total = ev.total || rec.total || trackedSize;
+      rec.done = !!rec.total && rec.loaded >= rec.total;
+    } else if (status === 'done') {
+      rec.done = true;
+      if (!rec.total) rec.total = trackedSize;
+      if (rec.total) rec.loaded = rec.total;
+    } else if (status === 'initiate' || status === 'download') {
+      rec.initiated = true;
+      if (!rec.total) rec.total = trackedSize;
+      if (status === 'download') status = 'initiate';
+    } else {
+      return;
+    }
+    var now = Date.now();
+    if (status !== 'progress' || !lastSent[name] || now - lastSent[name] >= 100) {
+      lastSent[name] = now;
+      post({ t: 'file', id: id, dir: dir, file: name, status: status, loaded: rec.loaded, total: rec.total });
+    }
+    if (!sessionSent && trackedAllDone(files)) {
+      sessionSent = true;
+      post({ t: 'phase', id: id, dir: dir, phase: 'session', label: '正在解析并初始化模型（约 108MB）' });
+    }
+  };
+}
+
+/* ============ 管线 ============ */
+async function disposePipe(pipe) {
+  var errors = [];
+  var disposed = false;
+  try {
+    if (typeof pipe.dispose === 'function') { await pipe.dispose(); disposed = true; }
+  } catch (e1) { errors.push('pipe.dispose: ' + errText(e1)); }
+  if (!disposed) {
+    try {
+      if (pipe.model && typeof pipe.model.dispose === 'function') { await pipe.model.dispose(); disposed = true; }
+    } catch (e2) { errors.push('model.dispose: ' + errText(e2)); }
+  }
+  if (!disposed) {
+    try {
+      var sessions = pipe.model && pipe.model.sessions;
+      if (sessions) {
+        for (var k in sessions) {
+          if (!Object.prototype.hasOwnProperty.call(sessions, k)) continue;
+          var h = sessions[k] && sessions[k].handler;
+          if (h && typeof h.dispose === 'function') { await h.dispose(); disposed = true; }
+        }
+      }
+    } catch (e3) { errors.push('handler.dispose: ' + errText(e3)); }
+  }
+  try {
+    if (pipe.tokenizer && typeof pipe.tokenizer.dispose === 'function') await pipe.tokenizer.dispose();
+  } catch (e4) { errors.push('tokenizer.dispose: ' + errText(e4)); }
+  return { disposed: disposed, errors: errors };
+}
+
+async function handleLoad(m) {
+  CURRENT_ID = m.id;
+  CURRENT_DIR = m.dir;
+  var dir = m.dir;
+  var modelId = m.modelId;
+  try {
+    post({ t: 'phase', id: m.id, dir: dir, phase: 'engine', label: '正在加载翻译引擎' });
+    var mod = await ensureLib(m.id, dir);
+
+    var env = mod.env;
+    env.allowRemoteModels = true;
+    env.allowLocalModels = false;
+    if (CFG.cacheMode === 'cache') {
+      env.useBrowserCache = true;
+      env.useCustomCache = false;
+      env.customCache = null;
+    } else if (CFG.cacheMode === 'idb') {
+      env.useBrowserCache = false;
+      env.useCustomCache = true;
+      env.customCache = makeIdbCache();
+    } else {
+      env.useBrowserCache = false;
+      env.useCustomCache = false;
+      env.customCache = null;
+    }
+
+    post({ t: 'phase', id: m.id, dir: dir, phase: 'probe', label: '正在探测模型源（huggingface.co → hf-mirror.com）' });
+    var pick = await chooseHost(modelId);
+    env.remoteHost = pick.host;
+    post({ t: 'host', id: m.id, dir: dir, host: pick.host, cached: pick.cached, remember: pick.remember });
+
+    post({ t: 'phase', id: m.id, dir: dir, phase: 'wasm', label: '正在准备 WASM 运行库' });
+    await ensureWasm(mod, m.id, dir);
+
+    /* 防御性释放其他方向残留管线（主线程通常已先发 release） */
+    for (var other in pipes) {
+      if (!Object.prototype.hasOwnProperty.call(pipes, other)) continue;
+      if (other === dir || !pipes[other]) continue;
+      var rel = await disposePipe(pipes[other]);
+      delete pipes[other];
+      post({ t: 'released', id: 0, dir: other, disposed: rel.disposed, errors: rel.errors, auto: true });
+    }
+
+    if (pick.cached) {
+      post({ t: 'phase', id: m.id, dir: dir, phase: 'cache', label: '正在读取本地缓存模型文件' });
+      post({ t: 'phase', id: m.id, dir: dir, phase: 'session', label: '正在解析并初始化模型（约 108MB）' });
+    } else {
+      post({ t: 'phase', id: m.id, dir: dir, phase: 'download', label: '正在下载模型' });
+    }
+    var t0 = Date.now();
+    var progress = makeProgress(m.id, dir);
+    var pipe;
+    try {
+      pipe = await mod.pipeline('translation', modelId, {
+        dtype: 'q8',
+        device: 'wasm',
+        session_options: SESSION_OPTIONS,
+        progress_callback: progress
+      });
+    } catch (e) {
+      throw new Error('模型加载失败：' + errText(e));
+    }
+    if (pipes[dir]) { try { await disposePipe(pipes[dir]); } catch (eOld) {} }
+    pipes[dir] = pipe;
+    post({ t: 'ready', id: m.id, dir: dir, host: pick.host, cached: pick.cached, ms: Date.now() - t0 });
+  } catch (e) {
+    post({ t: 'load-error', id: m.id, dir: dir, message: errText(e) });
+  }
+}
+
+async function handleTranslate(m) {
+  var pipe = pipes[m.dir];
+  if (!pipe) {
+    post({ t: 'translate-error', id: m.id, message: '模型尚未加载' });
+    return;
+  }
+  var total = m.items.length;
+  var out = new Array(total);
+  try {
+    for (var i = 0; i < total; i++) {
+      var it = m.items[i];
+      var res;
+      try {
+        res = await pipe(it.text, it.options || {});
+      } catch (e) {
+        throw new Error('推理失败：' + errText(e));
+      }
+      var item = Array.isArray(res) ? res[0] : res;
+      out[i] = item && item.translation_text != null ? String(item.translation_text) : '';
+      post({ t: 'sentence', id: m.id, done: i + 1, total: total });
+    }
+    post({ t: 'translated', id: m.id, texts: out });
+  } catch (e) {
+    post({ t: 'translate-error', id: m.id, message: errText(e) });
+  }
+}
+
+async function handleRelease(m) {
+  try {
+    var pipe = pipes[m.dir];
+    var res = { disposed: false, errors: [] };
+    if (pipe) {
+      res = await disposePipe(pipe);
+      delete pipes[m.dir];
+    }
+    post({ t: 'released', id: m.id, dir: m.dir, disposed: res.disposed, errors: res.errors });
+  } catch (e) {
+    post({ t: 'released', id: m.id, dir: m.dir, disposed: false, errors: [errText(e)] });
+  }
+}
+
+function enqueue(fn) {
+  opChain = opChain.then(function () { return fn(); }, function () { return fn(); });
+}
+
+self.onmessage = function (ev) {
+  var m = ev && ev.data;
+  if (!m || !m.t) return;
+  if (m.t === 'inline') {
+    var cb = inlinePending[m.req];
+    if (cb) { delete inlinePending[m.req]; cb(m.b64); }
+    return;
+  }
+  if (m.t === 'load') {
+    var cfg = m.cfg || {};
+    CFG = {
+      cdn: cfg.cdn || [],
+      hosts: cfg.hosts || [],
+      rememberedHost: cfg.rememberedHost || null,
+      tracked: cfg.tracked || {},
+      stallMs: (cfg.stallMs && cfg.stallMs >= 200) ? cfg.stallMs : STALL_MS,
+      cacheMode: cfg.cacheMode || 'none'
+    };
+    TRACKED = CFG.tracked;
+    STALL_LIMIT = CFG.stallMs;
+    enqueue(function () { return handleLoad(m); });
+    return;
+  }
+  if (m.t === 'translate') {
+    enqueue(function () { return handleTranslate(m); });
+    return;
+  }
+  if (m.t === 'release') {
+    enqueue(function () { return handleRelease(m); });
+    return;
+  }
+};
+
+self.addEventListener && self.addEventListener('error', function () {});
+post({ t: 'hello', proto: PROTO });
+</script>
 </body>
 </html>

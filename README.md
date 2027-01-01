@@ -24,7 +24,7 @@
 
 `translate.html` 的内嵌回退资源放在 `scripts/vendor/`，来源、体积与刷新步骤见 `scripts/vendor/README.md`。
 
-> 首次使用 `translate.html` 需联网下载模型：优先 `huggingface.co`，不可用时自动切 `hf-mirror.com`；两个方向各自懒加载，但**同一时间只让一个方向的模型常驻内存**——切换方向会自动释放另一个方向（`pipe.dispose()`），已下载的模型缓存保留在本机，切回时直接命中缓存、无需重新下载。小内存设备（`navigator.deviceMemory <= 2`）会在模型面板给出改道离线词典翻译的提示。除此之外 `index.html` / `wordquery-full.html` 仍保持零自动网络请求。
+> 首次使用 `translate.html` 需联网下载模型：优先 `huggingface.co`，不可用时自动切 `hf-mirror.com`；两个方向各自懒加载，但**同一时间只让一个方向的模型常驻内存**——切换方向会自动释放另一个方向（`pipe.dispose()`），已下载的模型缓存保留在本机，切回时直接命中缓存、无需重新下载。小内存设备（`navigator.deviceMemory <= 2`）会在模型面板给出改道离线词典翻译的提示。v3.2.2 起加载与推理迁入 Web Worker（不冻结界面），分阶段展示进度与已用时、下载停顿 30 秒自动重试、加载中可取消；低内存设备首次点击翻译先弹确认再加载，Worker 不可用时自动回退主线程路径。除此之外 `index.html` / `wordquery-full.html` 仍保持零自动网络请求。
 
 ## 技术栈
 
