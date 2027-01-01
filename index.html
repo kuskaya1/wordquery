@@ -543,7 +543,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
           <a class="app-nav__link" id="nav-about" href="#/about">关于</a>
         </nav>
         <span class="badge badge--accent" id="dict-badge">离线词库</span>
-        <span class="badge badge--version" id="header-version" title="当前版本">v3.2.2</span>
+        <span class="badge badge--version" id="header-version" title="当前版本">v3.2.3</span>
       </div>
     </div>
   </header>
@@ -654,7 +654,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
       <div class="about-hero">
         <span class="about-hero__mark" aria-hidden="true">WQ</span>
         <div>
-          <h2 class="panel__title">WordQuery · 单词查询 <span class="badge badge--accent" id="app-version">v3.2.2</span></h2>
+          <h2 class="panel__title">WordQuery · 单词查询 <span class="badge badge--accent" id="app-version">v3.2.3</span></h2>
           <p class="panel__subtitle">离线可用的英语词库查询工具，无需登录，无后端，词库随页面一起交付。</p>
         </div>
       </div>
@@ -668,6 +668,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
         </div>
       </div>
       <ul class="about-list">
+        <li><strong>v3.2.3</strong>：神经网络翻译页稳定性修复（模型一次加载常驻内存，方向切换/自动识别不再重复载入；修复结果区与模型面板进度条重叠显示；连续加载失败时提示改用离线词典并暂停自动重试，降低崩溃概率）</li>
         <li><strong>v3.2.2</strong>：神经网络翻译页加载优化（加载与推理迁入 Web Worker 不再冻结界面；分阶段进度、停顿超时重试、可取消加载；低内存设备加载前确认）</li>
         <li><strong>v3.2.1</strong>：神经网络翻译页内存优化（同一时间仅保留一个方向模型，切换方向自动释放；降低 ORT 内存占用；小内存设备提示）</li>
         <li><strong>v3.2.0</strong>：新增独立神经网络翻译页 <code>translate.html</code>（opus-mt 双向模型，JS 库内嵌，模型首次联网下载后本地缓存）</li>

@@ -294,7 +294,7 @@ a { color: var(--primary); }
       </div>
       <div class="app-header__right">
         <span class="badge badge--accent" id="mode-badge">opus-mt 本地推理</span>
-        <span class="badge badge--version" id="header-version" title="当前版本">v3.2.2</span>
+        <span class="badge badge--version" id="header-version" title="当前版本">v3.2.3</span>
         <a class="btn btn--ghost btn--sm" href="index.html" id="back-link">← 返回查词</a>
       </div>
     </div>
@@ -398,7 +398,7 @@ a { color: var(--primary); }
 (function () {
   'use strict';
 
-  var VERSION = 'v3.2.2';
+  var VERSION = 'v3.2.3';
   var MAX_CHARS = 2000;
   var TFJS_VERSION = '3.8.1';
   var CACHE_NAME = 'transformers-cache';
@@ -512,7 +512,9 @@ a { color: var(--primary); }
       /* v3.2.2：分阶段进度 / 已用时 / 速度 / 取消 / 停顿重试提示 */
       phase: '', phaseLabel: '', loadStartedAt: 0, phaseStartedAt: 0,
       fileBytes: null, speed: 0, cancel: false, retryNote: '', retryAt: 0,
-      _sampleAt: 0, _sampleBytes: 0
+      _sampleAt: 0, _sampleBytes: 0,
+      /* v3.2.3：连续加载失败计数与自动加载禁用（防反复崩溃，重试按钮可手动解除） */
+      consecErrors: 0, disabled: false
     };
   }
 
@@ -553,6 +555,12 @@ a { color: var(--primary); }
   function isLowMemory() {
     var gb = deviceMemoryGB();
     return gb > 0 && gb <= 2;
+  }
+  /* v3.2.3 管线常驻策略：默认设备（navigator.deviceMemory 不存在或 >2GB）两个方向的
+     管线都可常驻内存——切换方向/输入翻转/自动识别不再重复加载模型；
+     低内存设备（deviceMemory<=2）维持单管线策略，但只在「新管线加载成功后」才释放旧管线。 */
+  function keepPipelinesResident() {
+    return !isLowMemory();
   }
   function errText(e) {
     if (!e) return '未知错误';
@@ -670,12 +678,11 @@ a { color: var(--primary); }
     if (phase === 'download') {
       var cur = ms.file ? '：' + shortFileName(ms.file) : '';
       var det = '';
+      /* v3.2.3：总进度只由模型面板进度条展示，busy 文案不再拼接「总进度 X%」，避免两套进度重叠 */
       if (ms.fileBytes && ms.fileBytes.total) {
         det = '（' + fmtMB(ms.fileBytes.loaded) + ' / ' + fmtMB(ms.fileBytes.total) + ' · ' + ms.filePct + '%）';
       } else if (ms.fileBytes && ms.fileBytes.loaded) {
-        det = '（已下载 ' + fmtMB(ms.fileBytes.loaded) + (ms.pct ? ' · 总进度 ' + ms.pct + '%' : '') + '）';
-      } else if (ms.pct) {
-        det = '（总进度 ' + ms.pct + '%）';
+        det = '（已下载 ' + fmtMB(ms.fileBytes.loaded) + '）';
       }
       var sp = ms.speed ? ' · ' + ms.speed.toFixed(1) + ' MB/s' : '';
       return '正在下载模型' + cur + det + sp + '，已用 ' + elapsed + 's…';
@@ -709,7 +716,8 @@ a { color: var(--primary); }
         if (d === activeDir()) {
           var txt = phaseMetaText(ms);
           setModelMeta(txt);
-          if (state.busy) updateBusy(txt + (ms.pct ? '（总进度 ' + ms.pct + '%）' : ''));
+          /* v3.2.3：加载期间结果区只显示阶段文字，总进度统一由模型面板进度条展示 */
+          if (state.busy) updateBusy(txt);
         }
       }
       renderModelPanel();
@@ -746,7 +754,7 @@ a { color: var(--primary); }
     state.dirMode = mode;
     if (mode === 'auto') state.detected = detectDir(input ? input.value : '');
     syncDirectionUI();
-    /* 方向切换：翻译空闲时释放另一方向的管线（翻译进行中则等本次结束再释放） */
+    /* 方向切换：默认设备两方向管线常驻，此调用为零开销；仅低内存设备释放非当前方向（v3.2.3） */
     releaseStalePipelines();
   }
 
@@ -1403,6 +1411,9 @@ a { color: var(--primary); }
       msOk.cached = !!m.cached;
       if (m.host) msOk.host = m.host;
       msOk.speed = 0;
+      /* v3.2.3：加载成功即清零连续失败计数，恢复自动加载 */
+      msOk.consecErrors = 0;
+      msOk.disabled = false;
       var pendOk = workerState.pending[m.id];
       if (pendOk) { delete workerState.pending[m.id]; pendOk.resolve(msOk.pipe); }
       renderModelPanel();
@@ -1452,7 +1463,9 @@ a { color: var(--primary); }
           rememberedHost: readRememberedHost(),
           tracked: TRACKED,
           stallMs: stallMsConfig(),
-          cacheMode: hasCacheApi() ? 'cache' : (hasIdb() ? 'idb' : 'none')
+          cacheMode: hasCacheApi() ? 'cache' : (hasIdb() ? 'idb' : 'none'),
+          /* v3.2.3：默认设备 true = 两方向管线常驻，Worker 不再防御性释放另一方向 */
+          keepOthers: keepPipelinesResident()
         };
         try {
           w.postMessage({ t: 'load', id: id, dir: dir, modelId: MODELS[dir].id, cfg: cfg });
@@ -1582,13 +1595,13 @@ a { color: var(--primary); }
 
   function modelState(dir) { return state.model[dir]; }
 
-  /* ---------- 内存控制：同一时间只保留一个方向的推理管线 ----------
-     两个方向的 opus-mt 各占数百 MB 内存，两个都常驻容易在小内存设备上被回收/闪退。
-     策略：
-       1. 建立新方向管线前先释放另一方向（若另一方向正在加载则先等它结束）；
-       2. 切换方向（页签 / 互换 / 自动识别）且当前不忙时异步释放非当前方向；
-       3. 释放只丢内存里的管线，磁盘缓存（Cache Storage / IndexedDB）保留，切回直接命中缓存；
-       4. 释放失败（dispose 不存在或抛错）只记录，不影响翻译与 UI。
+  /* ---------- 内存控制：管线常驻（v3.2.3）----------
+     默认设备（内存未知或 >2GB）：两个方向的 opus-mt 管线均可常驻内存，
+       加载成功后按方向缓存，同方向后续查询直接复用，方向切换绝不重新加载；
+     低内存设备（deviceMemory<=2）：维持单管线策略，但只在「新方向管线加载成功后」
+       才释放旧管线，避免「先释放再加载」导致的来回重载与内存尖峰；
+     仅在显式取消、加载失败、Worker 中断回退时清理管线状态，翻译完成后不释放当前方向管线；
+     释放逻辑保留作为低内存设备的兜底。
      「释放 / 建立加载」的关键区用一条 Promise 链串行化，避免两个方向同时进入内存。 */
   var pipelineLock = Promise.resolve();
   function withPipelineLock(fn) {
@@ -1694,8 +1707,12 @@ a { color: var(--primary); }
     return withPipelineLock(function () { return releasePipelineUnlocked(d); });
   }
 
-  /* 方向变化后调用：busy 期间不释放（等 doTranslate 结束再调）；没有多余管线时零开销 */
+  /* 方向变化后调用：busy 期间不释放（等 doTranslate 结束再调）；没有多余管线时零开销。
+     v3.2.3：默认设备（内存未知或 >2GB）两方向管线常驻——切换方向 / 输入翻转 / 自动识别 /
+     互换按钮都不再触发释放，彻底消除来回切换的重复加载；
+     仅低内存设备（deviceMemory<=2）维持单管线，切换方向时释放非当前方向。 */
   function releaseStalePipelines() {
+    if (keepPipelinesResident()) return Promise.resolve(null);
     if (state.busy) return Promise.resolve(null);
     var keep = activeDir();
     var needRelease = false;
@@ -1785,15 +1802,12 @@ a { color: var(--primary); }
     if (ms.pipe) return ms.pipe;
     if (ms.promise) return ms.promise;
 
-    /* 关键区串行：释放另一方向 → 建立本方向加载 promise。锁只在关键区内持有，
-       不等模型下载完成，避免长时间占锁。 */
+    /* 关键区串行：锁只在关键区内持有，不等模型下载完成，避免长时间占锁。
+       v3.2.3：不再「先释放另一方向再加载」——默认设备两方向管线常驻；
+       低内存设备改为在「本方向管线加载成功后」再释放另一方向（见下方 then）。 */
     var started = await withPipelineLock(async function () {
       if (ms.pipe) return { pipe: ms.pipe };
       if (ms.promise) return { pending: ms.promise };
-
-      /* 先释放另一方向（若它正在加载，releasePipelineUnlocked 会先等它落定），
-         避免两套模型同时在内存里 */
-      await releaseOtherPipelinesUnlocked(dir);
 
       ms.status = 'loading';
       ms.error = '';
@@ -1820,6 +1834,13 @@ a { color: var(--primary); }
 
       ms.promise = createModelPipeline(dir, ms);
 
+      /* 低内存设备：新方向管线就绪后再释放另一方向（切换方向不回退、不重复加载） */
+      ms.promise.then(function (pipe) {
+        if (pipe && !keepPipelinesResident()) {
+          withPipelineLock(function () { return releaseOtherPipelinesUnlocked(dir); });
+        }
+      }, function () {});
+
       ms.promise.catch(function (e) {
         if (isCancelErr(e)) {
           ms.status = 'idle';
@@ -1827,15 +1848,27 @@ a { color: var(--primary); }
           ms.promise = null;
           ms.pct = 0;
           ms.files = {};
+          ms.file = '';
+          ms.filePct = 0;
+          ms.fileBytes = null;
           ms.phase = '';
           ms.phaseLabel = '';
           ms.error = '';
+          renderModelPanel();
         } else {
           ms.status = 'error';
-          ms.error = errText(e);
           ms.promise = null;
+          /* v3.2.3：连续加载失败（同方向 >= 3 次）→ 给出改道提示并禁用自动重试，防反复崩溃 */
+          ms.consecErrors = (ms.consecErrors || 0) + 1;
+          if (ms.consecErrors >= 3) {
+            ms.disabled = true;
+            ms.error = '该方向模型已连续 ' + ms.consecErrors + ' 次加载失败，可能因设备内存不足或网络/缓存受限。' +
+              '建议改用离线词典翻译（index.html#/translate）；如需再次尝试，请点击「重试加载」。';
+          } else {
+            ms.error = errText(e);
+          }
+          renderModelPanel();
         }
-        renderModelPanel();
       });
       /* 注意：返回普通对象（非 thenable），锁立即释放，后台继续下载 */
       return { pending: ms.promise };
@@ -1911,6 +1944,9 @@ a { color: var(--primary); }
     ms.phase = 'ready';
     ms.phaseLabel = '就绪';
     ms.speed = 0;
+    /* v3.2.3：加载成功即清零连续失败计数，恢复自动加载 */
+    ms.consecErrors = 0;
+    ms.disabled = false;
     renderModelPanel();
     return pipe;
   }
@@ -1954,7 +1990,9 @@ a { color: var(--primary); }
     else if (ms.released) { badgeText = ms.cached ? '未加载（已缓存，切换后按需载入）' : '未加载（已释放，切回按需载入）'; }
     if (modelBadge) { modelBadge.className = badgeCls; modelBadge.textContent = badgeText; }
 
-    var showProgress = ms.status === 'loading' || ms.status === 'error' || ms.status === 'ready';
+    /* v3.2.3：进度条只在「加载中 / 加载失败」时展示；模型就绪（翻译阶段）隐藏，
+       翻译进度统一由结果区「已完成 x/y 句」单一展示，避免两套进度条同时跳动 */
+    var showProgress = ms.status === 'loading' || ms.status === 'error';
     if (modelProgress) modelProgress.hidden = !showProgress;
     if (showProgress) {
       var pct = ms.status === 'ready' ? 100 : (ms.pct || 0);
@@ -2367,6 +2405,15 @@ a { color: var(--primary); }
     var t0 = (window.performance && performance.now) ? performance.now() : Date.now();
     try {
       var ms = modelState(dir);
+      /* v3.2.3：连续加载失败（>=3 次）已禁用该方向自动加载，给出改道提示，防反复崩溃 */
+      if (!ms.pipe && ms.disabled) {
+        var disabledMsg = '该方向模型已连续 ' + (ms.consecErrors || 3) + ' 次加载失败，为避免反复崩溃已暂停自动加载。' +
+          '建议改用离线词典翻译（index.html#/translate）；如需再次尝试，请点击模型面板中的「重试加载」。';
+        showError(disabledMsg, true);
+        setModelMeta('已暂停自动加载：' + (ms.error || '模型连续加载失败'));
+        renderModelPanel();
+        return;
+      }
       if (!ms.pipe) {
         showBusy('正在加载翻译模型…', '首次使用需从网络下载约 120MB 模型，下载后浏览器会自动缓存。', true);
         await loadPipeline(dir);
@@ -2418,7 +2465,8 @@ a { color: var(--primary); }
       }
     } finally {
       setBusy(false);
-      /* 翻译期间可能切过方向（自动识别 / 页签）：本次结束后再释放非当前方向的管线 */
+      /* 翻译期间可能切过方向：v3.2.3 起默认设备两方向管线常驻（此调用对常驻设备为零开销）；
+         仅低内存设备在本次结束后释放非当前方向的管线 */
       releaseStalePipelines();
     }
   }
@@ -2441,6 +2489,12 @@ a { color: var(--primary); }
     ms.retryNote = '';
     ms.retryAt = 0;
     ms.speed = 0;
+    ms.file = '';
+    ms.filePct = 0;
+    ms.fileBytes = null;
+    /* v3.2.3：手动「重试加载」解除连续失败导致的自动加载禁用 */
+    ms.disabled = false;
+    ms.consecErrors = 0;
     renderModelPanel();
     if (input.value && input.value.trim()) doTranslate();
   }
@@ -2556,6 +2610,9 @@ a { color: var(--primary); }
       })(),
       loadCount: m.loadCount || 0,
       releaseCount: m.releaseCount || 0,
+      /* v3.2.3：连续失败计数 / 自动加载禁用（防反复崩溃验收观察） */
+      consecErrors: m.consecErrors || 0,
+      disabled: !!m.disabled,
       releaseErrors: (m.releaseErrors || []).slice(0)
     };
   }
@@ -2658,7 +2715,7 @@ var SESSION_OPTIONS = { enableCpuMemArena: false, enableMemPattern: false, execu
 
 var NATIVE_FETCH = (typeof self.fetch === 'function') ? self.fetch.bind(self) : null;
 
-var CFG = { cdn: [], hosts: [], rememberedHost: null, tracked: {}, stallMs: STALL_MS, cacheMode: 'none' };
+var CFG = { cdn: [], hosts: [], rememberedHost: null, tracked: {}, stallMs: STALL_MS, cacheMode: 'none', keepOthers: false };
 var TRACKED = {};
 var CURRENT_ID = 0;
 var CURRENT_DIR = '';
@@ -3419,13 +3476,16 @@ async function handleLoad(m) {
     post({ t: 'phase', id: m.id, dir: dir, phase: 'wasm', label: '正在准备 WASM 运行库' });
     await ensureWasm(mod, m.id, dir);
 
-    /* 防御性释放其他方向残留管线（主线程通常已先发 release） */
-    for (var other in pipes) {
-      if (!Object.prototype.hasOwnProperty.call(pipes, other)) continue;
-      if (other === dir || !pipes[other]) continue;
-      var rel = await disposePipe(pipes[other]);
-      delete pipes[other];
-      post({ t: 'released', id: 0, dir: other, disposed: rel.disposed, errors: rel.errors, auto: true });
+    /* 防御性释放其他方向残留管线：仅低内存设备（主线程 keepOthers=false）执行；
+       默认设备两方向管线常驻，切换方向直接复用，不再释放（v3.2.3） */
+    if (!CFG.keepOthers) {
+      for (var other in pipes) {
+        if (!Object.prototype.hasOwnProperty.call(pipes, other)) continue;
+        if (other === dir || !pipes[other]) continue;
+        var rel = await disposePipe(pipes[other]);
+        delete pipes[other];
+        post({ t: 'released', id: 0, dir: other, disposed: rel.disposed, errors: rel.errors, auto: true });
+      }
     }
 
     if (pick.cached) {
@@ -3516,7 +3576,8 @@ self.onmessage = function (ev) {
       rememberedHost: cfg.rememberedHost || null,
       tracked: cfg.tracked || {},
       stallMs: (cfg.stallMs && cfg.stallMs >= 200) ? cfg.stallMs : STALL_MS,
-      cacheMode: cfg.cacheMode || 'none'
+      cacheMode: cfg.cacheMode || 'none',
+      keepOthers: !!cfg.keepOthers
     };
     TRACKED = CFG.tracked;
     STALL_LIMIT = CFG.stallMs;
