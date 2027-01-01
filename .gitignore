@@ -15,3 +15,11 @@ yarn-error.log*
 pnpm-debug.log*
 .tools/
 .workbuddy/
+
+# verify-lite 临时产物（浏览器 profile / 第三方源码树 / 模型二进制），本地保留不入库
+scripts/verify-lite/edge-profile-*
+scripts/verify-lite/sentencepiece-0.2.3/
+scripts/verify-lite/model-enzh/
+scripts/verify-lite/model-zhen/
+scripts/verify-lite/spm.tar.gz
+scripts/verify-lite/*.onnx
