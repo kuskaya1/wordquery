@@ -96,6 +96,22 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
 }
 .badge--accent { background: var(--accent-soft); color: var(--accent); }
 .badge--version { font-variant-numeric: tabular-nums; letter-spacing: .2px; }
+.app-nav {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 3px; border-radius: 999px;
+  background: var(--bg-soft); border: 1px solid var(--border);
+}
+.app-nav__link {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 38px; padding: 0 14px; border-radius: 999px;
+  color: var(--muted); font-size: 13px; font-weight: 650; text-decoration: none;
+  transition: background .15s, color .15s;
+}
+.app-nav__link:hover { color: var(--primary); }
+.app-nav__link--active {
+  background: var(--surface); color: var(--primary);
+  box-shadow: 0 1px 4px rgba(31, 41, 80, .10);
+}
 
 /* ============ Boot / loading ============ */
 .boot-status {
@@ -264,6 +280,70 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
 }
 .icon-btn:hover { background: var(--danger-soft); color: var(--danger); }
 
+/* ============ Translate ============ */
+.translate-dirbar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.translate-dirbar__tabs {
+  display: inline-flex; padding: 3px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow);
+}
+.translate-dirbar__tab {
+  border: 0; background: transparent; color: var(--muted);
+  font: inherit; font-size: 13px; font-weight: 650; cursor: pointer;
+  padding: 7px 14px; border-radius: 999px; min-height: 36px;
+  transition: background .15s, color .15s;
+}
+.translate-dirbar__tab.app-nav__link--active {
+  background: var(--primary); color: #fff;
+}
+.translate-dirbar__swap {
+  min-height: 36px; padding: 0 12px; font-size: 13px;
+}
+.translate-box { margin-bottom: 20px; }
+.translate-box__label { display: block; font-size: 13px; font-weight: 700; margin-bottom: 8px; }
+.translate-input {
+  display: block; width: 100%; min-height: 168px; padding: 16px;
+  border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); color: var(--text); font: inherit; font-size: 15px;
+  line-height: 1.7; resize: vertical; box-shadow: var(--shadow);
+}
+.translate-input:focus { outline: none; border-color: var(--primary); box-shadow: var(--ring); }
+.translate-input[aria-invalid="true"] { border-color: var(--danger); }
+.translate-toolbar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap; margin-top: 12px;
+}
+.translate-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.translate-count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.translate-count--over { color: var(--danger); font-weight: 700; }
+.translate-hint { color: var(--muted); font-size: 12px; }
+.translate-card__head {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  gap: 12px; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--border);
+}
+.translate-card__actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.translate-output {
+  margin-top: 18px; white-space: pre-wrap; overflow-wrap: anywhere;
+  word-break: break-word; font-size: 16px; line-height: 1.85;
+}
+.translate-notice {
+  margin-top: 18px; padding: 12px 14px; border-radius: var(--radius-sm);
+  background: var(--accent-soft); border: 1px solid var(--border);
+  color: var(--text); font-size: 13px; line-height: 1.6;
+}
+.translate-notice strong { display: block; color: var(--accent); margin-bottom: 4px; }
+.translate-notice span { color: var(--muted); overflow-wrap: anywhere; }
+.translate-altbar {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  margin-bottom: 16px; padding: 10px 14px;
+  border-radius: var(--radius-sm); background: var(--primary-soft);
+  border: 1px solid var(--border); font-size: 13px; line-height: 1.6;
+}
+.translate-altbar a { color: var(--primary); font-weight: 700; text-decoration: none; }
+.translate-altbar a:hover { text-decoration: underline; }
+
 /* ============ Responsive & preferences ============ */
 @media (max-width: 720px) {
   .page { padding: 28px 14px 56px; }
@@ -281,6 +361,17 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
   .history-item__time { font-size: 11px; }
   .header__actions { gap: 8px; flex-wrap: wrap; }
   .header__actions .btn { padding: 0 12px; font-size: 12px; white-space: nowrap; }
+  .translate-dirbar__tab { flex: 1; padding: 7px 8px; }
+  .translate-dirbar__tabs { flex: 1; }
+  .translate-dirbar__swap { flex: none; }
+  .translate-input { min-height: 140px; padding: 12px; }
+  .translate-toolbar { align-items: stretch; }
+  .translate-tools { width: 100%; }
+  .translate-tools .btn { flex: 1; padding: 0 10px; }
+}
+@media (max-width: 560px) {
+  .app-header__inner { flex-wrap: wrap; gap: 10px; }
+  .header__actions { width: 100%; justify-content: space-between; }
 }
 @media (prefers-color-scheme: dark) {
   .btn--primary, .brand__mark, .boot__jump { color: #11131c; }
@@ -302,6 +393,10 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
         <span class="brand__name">WordQuery</span>
       </div>
       <div class="header__actions">
+        <nav class="app-nav" aria-label="主导航">
+          <a class="app-nav__link app-nav__link--active" id="nav-search" href="#/" aria-current="page">查词</a>
+          <a class="app-nav__link" id="nav-translate" href="#/translate">翻译</a>
+        </nav>
         <a class="btn btn--text" href="index.html">
           <span class="btn__icon" aria-hidden="true">←</span>
           <span>返回查词</span>
@@ -312,7 +407,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
     </div>
   </header>
 
-  <main class="page">
+  <main class="page" id="view-search">
     <div class="page__intro">
       <p class="eyebrow">LOOK IT UP</p>
       <h1>查一个词，读懂它的全部。</h1>
@@ -390,7 +485,84 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
       <ul class="history-list" id="history-list" hidden></ul>
     </section>
   </main>
+
+  <main class="page" id="view-translate" hidden>
+    <div class="page__intro">
+      <p class="eyebrow">OFFLINE TRANSLATION</p>
+      <h1>中英互译，离线也能用。</h1>
+      <p class="page__lead">离线词典 + 句式引擎，保留原文段落与换行；英→中优先复用内嵌词库。复杂长句无法达到在线大模型水平，未覆盖片段会保留原文并明确标注。</p>
+    </div>
+
+    <div class="translate-altbar">
+      <span>需要更自然的整句翻译？</span>
+      <a href="translate.html">试试神经网络翻译 →</a>
+    </div>
+
+    <div class="translate-dirbar">
+      <div class="translate-dirbar__tabs" role="tablist" aria-label="翻译方向">
+        <button class="translate-dirbar__tab app-nav__link--active" type="button" role="tab" id="translate-dir-zh-en" aria-selected="true">中 → 英</button>
+        <button class="translate-dirbar__tab" type="button" role="tab" id="translate-dir-en-zh" aria-selected="false">英 → 中</button>
+      </div>
+      <button class="btn btn--ghost btn--sm translate-dirbar__swap" type="button" id="translate-swap" aria-label="切换为英译中" title="互换方向与文本">⇄ 互换</button>
+    </div>
+
+    <section class="panel translate-box" aria-label="文本输入">
+      <label class="translate-box__label" for="translate-input" id="translate-label">输入中文</label>
+      <textarea id="translate-input" class="translate-input" rows="7" placeholder="例如：你好，世界！&#10;今天天气很好，我们去公园吧。" spellcheck="false" aria-describedby="translate-count translate-error"></textarea>
+      <div class="translate-toolbar">
+        <span class="translate-count" id="translate-count">0 / 2000 字</span>
+        <div class="translate-tools">
+          <span class="translate-hint">Ctrl / Cmd + Enter 翻译</span>
+          <button class="btn btn--ghost btn--sm" type="button" id="translate-clear">清空</button>
+          <button class="btn btn--primary" type="button" id="translate-submit">翻译</button>
+        </div>
+      </div>
+      <p id="translate-error" class="field-error" hidden></p>
+    </section>
+
+    <section class="result-card" id="translate-result" aria-live="polite" aria-label="译文"></section>
+  </main>
 </div>
+
+<script>
+/* 提前路由：#/translate 立即显示，不等待全量词库解码。 */
+(function () {
+  'use strict';
+  var viewSearch = document.getElementById('view-search');
+  var viewTranslate = document.getElementById('view-translate');
+  var navSearch = document.getElementById('nav-search');
+  var navTranslate = document.getElementById('nav-translate');
+
+  function routeKind() {
+    var h = window.location.hash || '';
+    if (h === '#/translate' || h === '#translate' || h === '#!/translate') return 'translate';
+    return 'search';
+  }
+  function setNav(el, on) {
+    if (!el) return;
+    if (on) { el.classList.add('app-nav__link--active'); el.setAttribute('aria-current', 'page'); }
+    else { el.classList.remove('app-nav__link--active'); el.removeAttribute('aria-current'); }
+  }
+  function applyRoute(restoreFocus) {
+    var kind = routeKind();
+    if (viewSearch) viewSearch.hidden = kind !== 'search';
+    if (viewTranslate) viewTranslate.hidden = kind !== 'translate';
+    setNav(navSearch, kind === 'search');
+    setNav(navTranslate, kind === 'translate');
+    if (restoreFocus && kind === 'translate') {
+      var ta = document.getElementById('translate-input');
+      if (ta) ta.focus();
+    }
+  }
+  window.__wqApplyRoute = applyRoute;
+  window.__wqRouteKind = routeKind;
+  window.__wqIsStaticView = function () { return routeKind() === 'translate'; };
+  window.addEventListener('hashchange', function () { applyRoute(true); });
+  applyRoute(false);
+})();
+</script>
+
+__TRANSLATE_SCRIPTS__
 
 <script>
 /* 进度函数必须在核心索引数据片段之前可用；每个片段解析完成后调用一次。 */
@@ -567,8 +739,8 @@ __DICT_PARTS__
     if (d) {
       for (var k = 0; k < 10; k++) t[k] = d[k];
       t[10] = idx + 1;
+      entryCache[idx] = t;
     }
-    entryCache[idx] = t;
     return t;
   }
 
@@ -588,7 +760,7 @@ __DICT_PARTS__
   // 精确查词同步取完整词条：单块约 60KB gzip，ES5 inflate 约 10~15ms，避免卡片延迟闪烁
   function getEntrySync(idx) {
     var cached = getEntryCached(idx);
-    if (cached) return cached;
+    if (cached && cached[2]) return cached;
     var b = (idx / DETAIL_BLOCK_SIZE) | 0;
     try {
       var rows = loadBlockSync(b);
@@ -1154,7 +1326,7 @@ __DICT_PARTS__
           submitBtn.disabled = false;
           showIdle();
           renderHistory();
-          input.focus();
+          if (typeof window.__wqIsStaticView !== 'function' || !window.__wqIsStaticView()) input.focus();
         } catch (e2) {
           window.__dictFail('词库索引构建失败：' + (e2 && e2.message ? e2.message : '未知错误'));
         }

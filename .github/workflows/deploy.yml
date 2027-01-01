@@ -36,6 +36,7 @@ jobs:
           mkdir -p site
           cp index.html site/index.html
           cp wordquery-full.html site/wordquery-full.html
+          cp translate.html site/translate.html
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

@@ -1,0 +1,1611 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#4f46e5">
+<link rel="icon" href="data:,">
+<meta name="description" content="WordQuery 神经网络中英互译：opus-mt 双向模型在浏览器本地推理，JS 引擎内嵌、模型首次联网下载后本地缓存。">
+<title>WordQuery · 神经网络翻译</title>
+<style>
+/* ============ Design tokens（与 index.html 一致） ============ */
+:root {
+  color-scheme: light;
+  --bg: #f5f6fb;
+  --bg-soft: #eef0f9;
+  --surface: #ffffff;
+  --text: #1c2133;
+  --muted: #6b7280;
+  --border: #e5e8f0;
+  --primary: #4f46e5;
+  --primary-dark: #4338ca;
+  --primary-soft: #eef0ff;
+  --accent: #7c3aed;
+  --accent-soft: #f3eaff;
+  --danger: #dc2626;
+  --danger-soft: #fef2f2;
+  --success: #059669;
+  --radius: 16px;
+  --radius-sm: 10px;
+  --shadow: 0 10px 34px rgba(31, 41, 80, 0.07);
+  --ring: 0 0 0 3px rgba(79, 70, 229, 0.2);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #11131c;
+    --bg-soft: #191c28;
+    --surface: #1b1e2b;
+    --text: #e9ebf5;
+    --muted: #9ca3b8;
+    --border: #2e3243;
+    --primary: #8b86ff;
+    --primary-dark: #a29dff;
+    --primary-soft: #262544;
+    --accent: #b08cff;
+    --accent-soft: #302348;
+    --danger: #f87171;
+    --danger-soft: #3a2025;
+    --success: #34d399;
+    --shadow: 0 10px 34px rgba(0, 0, 0, 0.28);
+    --ring: 0 0 0 3px rgba(139, 134, 255, 0.3);
+  }
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; padding: 0; }
+body {
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 15px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+h1, h2, h3, p { margin: 0; }
+button, input, textarea { font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: 0.58; }
+a { color: var(--primary); }
+:focus-visible { outline: none; box-shadow: var(--ring); border-radius: 8px; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+/* ============ Shell ============ */
+.app-shell { min-height: 100vh; display: flex; flex-direction: column; }
+.app-header { background: var(--surface); border-bottom: 1px solid var(--border); }
+.app-header__inner {
+  max-width: 960px; margin: 0 auto; padding: 14px 20px;
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+}
+.brand { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.brand__mark {
+  display: inline-grid; place-items: center; flex: none;
+  width: 36px; height: 36px; border-radius: 11px;
+  background: linear-gradient(135deg, var(--primary), var(--accent));
+  color: #fff; font-weight: 800; font-size: 13px; letter-spacing: -0.5px;
+}
+.brand__name { font-size: 18px; font-weight: 750; letter-spacing: -0.4px; }
+.brand__sub { color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.app-header__right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.badge {
+  display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px;
+  background: var(--bg-soft); color: var(--muted); font-size: 12px; font-weight: 600;
+  white-space: nowrap;
+}
+.badge--accent { background: var(--accent-soft); color: var(--accent); }
+.badge--version { font-variant-numeric: tabular-nums; letter-spacing: .2px; }
+.badge--ok { background: rgba(5, 150, 105, .12); color: var(--success); }
+.badge--warn { background: var(--danger-soft); color: var(--danger); }
+
+/* ============ Page & panels ============ */
+.page { flex: 1; width: 100%; max-width: 960px; margin: 0 auto; padding: 40px 20px 72px; }
+.page__intro { margin-bottom: 24px; }
+.eyebrow {
+  color: var(--primary); font-size: 12px; font-weight: 800;
+  letter-spacing: 2.4px; text-transform: uppercase; margin-bottom: 8px;
+}
+.page__intro h1 { font-size: clamp(26px, 4vw, 38px); line-height: 1.25; letter-spacing: -1px; }
+.page__lead { color: var(--muted); margin-top: 10px; }
+.panel, .result-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow);
+  padding: 24px; margin-bottom: 20px;
+}
+.panel__head {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 16px; flex-wrap: wrap; margin-bottom: 18px;
+}
+.panel__title { font-size: 18px; font-weight: 700; }
+.panel__subtitle { color: var(--muted); font-size: 13px; margin-top: 2px; }
+
+/* ============ Buttons & fields ============ */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 44px; padding: 0 20px; border-radius: var(--radius-sm);
+  border: 1px solid transparent; font-weight: 650; font-size: 14px;
+  text-decoration: none;
+  transition: transform .15s, background .15s, box-shadow .15s;
+}
+.btn:not(:disabled):active { transform: translateY(1px); }
+.btn--primary { background: var(--primary); color: #fff; }
+.btn--primary:not(:disabled):hover { background: var(--primary-dark); box-shadow: 0 6px 18px rgba(79, 70, 229, .25); }
+.btn--secondary { background: var(--bg-soft); color: var(--text); border-color: var(--border); }
+.btn--secondary:not(:disabled):hover { border-color: var(--primary); color: var(--primary); }
+.btn--ghost { background: transparent; color: var(--muted); }
+.btn--ghost:not(:disabled):hover { background: var(--bg-soft); color: var(--text); }
+.btn--sm { min-height: 44px; padding: 0 14px; font-size: 13px; }
+.field-error { color: var(--danger); font-size: 13px; margin-top: 8px; }
+
+/* ============ Notes ============ */
+.about-list { list-style: none; margin: 0; padding: 0; }
+.about-list li {
+  position: relative; padding: 9px 0 9px 22px;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.about-list li:first-child { border-top: 0; }
+.about-list li::before {
+  content: ''; position: absolute; left: 4px; top: 20px;
+  width: 7px; height: 7px; border-radius: 50%; background: var(--primary);
+}
+.about-list strong { font-weight: 700; }
+.about-note { color: var(--muted); font-size: 12px; margin-top: 12px; }
+
+/* ============ Translate ============ */
+.translate-dirbar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.translate-dirbar__tabs {
+  display: inline-flex; padding: 3px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow);
+}
+.translate-dirbar__tab {
+  border: 0; background: transparent; color: var(--muted);
+  font: inherit; font-size: 13px; font-weight: 650; cursor: pointer;
+  padding: 7px 14px; border-radius: 999px; min-height: 36px;
+  transition: background .15s, color .15s; white-space: nowrap;
+}
+.translate-dirbar__tab--active { background: var(--primary); color: #fff; }
+.translate-dirbar__swap { min-height: 36px; padding: 0 12px; font-size: 13px; }
+.translate-box { margin-bottom: 20px; }
+.translate-box__label { display: block; font-size: 13px; font-weight: 700; margin-bottom: 8px; }
+.translate-input {
+  display: block; width: 100%; min-height: 168px; padding: 16px;
+  border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); color: var(--text); font: inherit; font-size: 15px;
+  line-height: 1.7; resize: vertical; box-shadow: var(--shadow);
+}
+.translate-input:focus { outline: none; border-color: var(--primary); box-shadow: var(--ring); }
+.translate-input[aria-invalid="true"] { border-color: var(--danger); }
+.translate-toolbar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap; margin-top: 12px;
+}
+.translate-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.translate-count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.translate-count--over { color: var(--danger); font-weight: 700; }
+.translate-hint { color: var(--muted); font-size: 12px; }
+.translate-card__head {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  gap: 12px; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--border);
+}
+.translate-card__actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.translate-output {
+  margin-top: 18px; white-space: pre-wrap; overflow-wrap: anywhere;
+  word-break: break-word; font-size: 16px; line-height: 1.85;
+}
+.translate-notice {
+  margin-top: 18px; padding: 12px 14px; border-radius: var(--radius-sm);
+  background: var(--accent-soft); border: 1px solid var(--border);
+  color: var(--text); font-size: 13px; line-height: 1.6;
+}
+.translate-notice strong { display: block; color: var(--accent); margin-bottom: 4px; }
+.translate-notice span { color: var(--muted); overflow-wrap: anywhere; }
+
+/* ============ States ============ */
+.state-panel { text-align: center; padding: 44px 20px; }
+.state-panel h2 { font-size: 18px; margin-bottom: 6px; }
+.state-panel p { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.state-panel__emoji { font-size: 34px; margin-bottom: 10px; }
+.state-panel--error h2 { color: var(--danger); }
+.state-panel .btn { margin-top: 16px; }
+.state-panel__sub { margin-top: 6px; font-size: 13px; }
+
+/* ============ Model panel ============ */
+.model-panel__grid {
+  display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 14px;
+  color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums;
+}
+.model-panel__grid b { color: var(--text); font-weight: 650; }
+.model-meta { color: var(--text); font-size: 13px; margin-top: 12px; overflow-wrap: anywhere; }
+.model-track {
+  margin-top: 8px; height: 10px; border-radius: 999px;
+  background: var(--bg-soft); border: 1px solid var(--border); overflow: hidden;
+}
+.model-fill {
+  width: 0%; height: 100%; border-radius: 999px;
+  background: linear-gradient(90deg, var(--primary), var(--accent));
+  transition: width .18s ease-out;
+}
+.model-files {
+  display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  margin-top: 8px; color: var(--muted); font-size: 12px;
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.model-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+
+/* ============ Responsive ============ */
+@media (max-width: 720px) {
+  .page { padding: 28px 14px 56px; }
+  .panel, .result-card { padding: 18px; border-radius: 14px; }
+  .app-header__inner { padding: 12px 14px; }
+  .translate-dirbar__tab { flex: 1; padding: 7px 8px; }
+  .translate-dirbar__tabs { flex: 1; }
+  .translate-dirbar__swap { flex: none; }
+  .translate-input { min-height: 140px; padding: 12px; }
+  .translate-toolbar { align-items: stretch; }
+  .translate-tools { width: 100%; }
+  .translate-tools .btn { flex: 1; padding: 0 10px; }
+}
+@media (max-width: 560px) {
+  .app-header__inner { flex-wrap: wrap; gap: 10px; }
+  .app-header__right { width: 100%; justify-content: space-between; gap: 8px; }
+  .brand__sub { display: none; }
+}
+@media (prefers-color-scheme: dark) {
+  .btn--primary, .brand__mark { color: #11131c; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <header class="app-header">
+    <div class="app-header__inner">
+      <div class="brand">
+        <span class="brand__mark" aria-hidden="true">WQ</span>
+        <span class="brand__name">WordQuery</span>
+        <span class="brand__sub">· 神经网络翻译</span>
+      </div>
+      <div class="app-header__right">
+        <span class="badge badge--accent" id="mode-badge">opus-mt 本地推理</span>
+        <span class="badge badge--version" id="header-version" title="当前版本">__APP_VERSION__</span>
+        <a class="btn btn--ghost btn--sm" href="index.html" id="back-link">← 返回查词</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="page">
+    <div class="page__intro">
+      <p class="eyebrow">NEURAL TRANSLATION</p>
+      <h1>整句翻译，交给神经网络。</h1>
+      <p class="page__lead">opus-mt 双向模型在浏览器本地推理，中英互译；首次联网下载模型后缓存在本机，之后断网也能翻译。</p>
+    </div>
+
+    <section class="panel" aria-label="使用须知">
+      <div class="panel__head">
+        <div>
+          <h2 class="panel__title">使用须知</h2>
+          <p class="panel__subtitle">关于联网、缓存与内嵌回退</p>
+        </div>
+      </div>
+      <ul class="about-list">
+        <li><strong>首次使用需联网下载模型（约 120MB/方向）</strong>：之后由浏览器本地缓存（Cache Storage，不可用时自动改用 IndexedDB）复用，断网仍可翻译；中→英与英→中两个方向各自独立懒加载，只加载用到的那个。</li>
+        <li><strong>翻译引擎 JS 已内嵌在本页</strong>：优先从 CDN 加载，CDN 不可用时自动改用页面内嵌副本；WASM 运行库同样 CDN 优先、失败回退内嵌。</li>
+        <li><strong>模型源自动回退</strong>：优先 <code>huggingface.co</code>，不可用时自动切换 <code>hf-mirror.com</code>，当前源始终显示在下方「翻译模型」面板。</li>
+        <li><strong>本页只做翻译</strong>：不加载 index.html 的内嵌词库，不写入查词历史，也不收集任何输入内容。</li>
+      </ul>
+      <p class="about-note">离线词典 + 句式引擎版本仍在 <a href="index.html#/translate">index.html 的「翻译」页</a>，可完全离线使用。若需自建内网镜像，可在浏览器 localStorage 写入 <code>wq-neural-hosts</code>（URL 数组）优先使用。</p>
+    </section>
+
+    <div class="translate-dirbar">
+      <div class="translate-dirbar__tabs" role="tablist" aria-label="翻译方向">
+        <button class="translate-dirbar__tab translate-dirbar__tab--active" type="button" role="tab" id="dir-auto" aria-selected="true">自动</button>
+        <button class="translate-dirbar__tab" type="button" role="tab" id="dir-zh-en" aria-selected="false">中 → 英</button>
+        <button class="translate-dirbar__tab" type="button" role="tab" id="dir-en-zh" aria-selected="false">英 → 中</button>
+      </div>
+      <button class="btn btn--ghost btn--sm translate-dirbar__swap" type="button" id="translate-swap" aria-label="互换方向与文本" title="互换方向与文本">⇄ 互换</button>
+    </div>
+
+    <section class="panel translate-box" aria-label="文本输入">
+      <label class="translate-box__label" for="translate-input" id="translate-label">输入中文</label>
+      <textarea id="translate-input" class="translate-input" rows="7" placeholder="例如：你好，世界！&#10;今天天气很好，我们去公园吧。" spellcheck="false" aria-describedby="translate-count translate-error"></textarea>
+      <div class="translate-toolbar">
+        <span class="translate-count" id="translate-count">0 / 2000 字</span>
+        <div class="translate-tools">
+          <span class="translate-hint">Ctrl / Cmd + Enter 翻译</span>
+          <button class="btn btn--ghost btn--sm" type="button" id="translate-clear">清空</button>
+          <button class="btn btn--primary" type="button" id="translate-submit">翻译</button>
+        </div>
+      </div>
+      <p id="translate-error" class="field-error" hidden></p>
+    </section>
+
+    <section class="panel model-panel" id="model-panel" aria-live="polite" aria-label="翻译模型状态">
+      <div class="panel__head">
+        <div>
+          <h2 class="panel__title">翻译模型</h2>
+          <p class="panel__subtitle" id="model-sub">中 → 英 · Xenova/opus-mt-zh-en · dtype q8</p>
+        </div>
+        <span class="badge" id="model-badge">未加载</span>
+      </div>
+      <p class="model-meta" id="model-meta">首次使用需联网下载模型（约 120MB），之后浏览器本地缓存，可离线复用。</p>
+      <div id="model-progress" hidden>
+        <div class="model-track" id="model-track" role="progressbar" aria-label="模型加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="model-fill" id="model-fill"></div>
+        </div>
+        <div class="model-files">
+          <span id="model-file">—</span>
+          <span id="model-pct">0%</span>
+        </div>
+      </div>
+      <div class="model-actions">
+        <button class="btn btn--secondary btn--sm" type="button" id="model-retry" hidden>重试加载</button>
+      </div>
+      <div class="model-panel__grid">
+        <span>引擎：<b id="info-engine">未加载</b></span>
+        <span>WASM：<b id="info-wasm">未加载</b></span>
+        <span>模型源：<b id="info-host">—</b></span>
+        <span>本地缓存：<b id="info-cache">未检测</b></span>
+      </div>
+    </section>
+
+    <section class="result-card" id="translate-result" aria-live="polite" aria-label="译文"></section>
+  </main>
+</div>
+
+<script>
+/*!
+ * WordQuery · 神经网络翻译页（translate.html）
+ * 由 scripts/build-translate.mjs 从 scripts/translate-template.html 生成，请勿直接改产物。
+ *
+ * 结构：
+ *   1. 引擎加载：CDN 逐个尝试 → 失败回退页面内嵌（Blob + import()）
+ *   2. 模型源探测：huggingface.co → hf-mirror.com（本地已缓存则直接复用，不再探测）
+ *   3. 模型加载：@huggingface/transformers pipeline('translation', model, { dtype:'q8' })
+ *   4. 翻译：按「行 → 句」切分，分批送入模型，再按原段落/换行/空行拼回
+ */
+(function () {
+  'use strict';
+
+  var VERSION = '__APP_VERSION__';
+  var MAX_CHARS = 2000;
+  var TFJS_VERSION = '3.8.1';
+  var CACHE_NAME = 'transformers-cache';
+  var HOST_KEY = 'wq-neural-host';
+  var HOSTS_KEY = 'wq-neural-hosts';
+  var LS = null;
+  try { LS = window.localStorage; } catch (e) { LS = null; }
+
+  var CDN_ENTRIES = [
+    'https://cdn.jsdelivr.net/npm/@huggingface/transformers@' + TFJS_VERSION,
+    'https://fastly.jsdelivr.net/npm/@huggingface/transformers@' + TFJS_VERSION,
+    'https://gcore.jsdelivr.net/npm/@huggingface/transformers@' + TFJS_VERSION,
+    'https://unpkg.com/@huggingface/transformers@' + TFJS_VERSION
+  ];
+  var MODEL_HOSTS = ['https://huggingface.co/', 'https://hf-mirror.com/'];
+  var PROBE_TIMEOUT = 4000;
+  var CDN_TIMEOUT = 12000;
+  var INLINE_WAIT = 10000;
+
+  var MODELS = {
+    'zh-en': {
+      id: 'Xenova/opus-mt-zh-en',
+      short: '中 → 英',
+      label: '输入中文',
+      placeholder: '例如：你好，世界！\n今天天气很好，我们去公园吧。',
+      outTitle: '英文译文',
+      empty: '请输入要翻译的中文文本',
+      expected: 121241791,
+      joiner: ' '
+    },
+    'en-zh': {
+      id: 'Xenova/opus-mt-en-zh',
+      short: '英 → 中',
+      label: '输入英文',
+      placeholder: '例如：Hello, world!\nThe weather is very good today.',
+      outTitle: '中文译文',
+      empty: '请输入要翻译的英文文本',
+      expected: 121241293,
+      joiner: ''
+    }
+  };
+
+  /* 参与总进度的关键文件与预期体积（字节，取自 HF 仓库实测） */
+  var TRACKED = {
+    'config.json': 1389,
+    'generation_config.json': 293,
+    'tokenizer.json': 6381339,
+    'tokenizer_config.json': 282,
+    'onnx/encoder_model_quantized.onnx': 52899742,
+    'onnx/decoder_model_merged_quantized.onnx': 60212804
+  };
+
+  /* ============ DOM ============ */
+  var $ = function (id) { return document.getElementById(id); };
+  var input = $('translate-input');
+  var submitBtn = $('translate-submit');
+  var clearBtn = $('translate-clear');
+  var swapBtn = $('translate-swap');
+  var countEl = $('translate-count');
+  var errorEl = $('translate-error');
+  var labelEl = $('translate-label');
+  var resultEl = $('translate-result');
+  var tabAuto = $('dir-auto');
+  var tabZhEn = $('dir-zh-en');
+  var tabEnZh = $('dir-en-zh');
+  var modelBadge = $('model-badge');
+  var modelSub = $('model-sub');
+  var modelMeta = $('model-meta');
+  var modelProgress = $('model-progress');
+  var modelTrack = $('model-track');
+  var modelFill = $('model-fill');
+  var modelFile = $('model-file');
+  var modelPct = $('model-pct');
+  var modelRetry = $('model-retry');
+  var infoEngine = $('info-engine');
+  var infoWasm = $('info-wasm');
+  var infoHost = $('info-host');
+  var infoCache = $('info-cache');
+
+  /* ============ 状态 ============ */
+  var state = {
+    dirMode: 'auto',            /* auto | zh-en | en-zh */
+    detected: 'zh-en',
+    busy: false,
+    lib: { status: 'idle', source: null, cdnBase: null, label: '' },
+    wasm: { mode: null, label: '' },
+    model: {
+      'zh-en': newModelState(),
+      'en-zh': newModelState()
+    },
+    result: null
+  };
+
+  function newModelState() {
+    return { status: 'idle', error: '', host: '', cached: false, pct: 0, file: '', filePct: 0, files: {}, pipe: null, promise: null };
+  }
+
+  var libPromise = null;
+  var wasmPromise = null;
+
+  /* ============ 小工具 ============ */
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function withTimeout(promise, ms, msg) {
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var timer = setTimeout(function () { if (!done) { done = true; reject(new Error(msg || 'timeout')); } }, ms);
+      Promise.resolve(promise).then(function (v) {
+        if (done) return;
+        done = true; clearTimeout(timer); resolve(v);
+      }, function (e) {
+        if (done) return;
+        done = true; clearTimeout(timer); reject(e);
+      });
+    });
+  }
+  function hostOf(url) {
+    try { return new URL(url).host; } catch (e) { return String(url).replace(/^https?:\/\//, '').split('/')[0]; }
+  }
+  function fmtMB(bytes) { return (bytes / 1048576).toFixed(1) + ' MB'; }
+  function errText(e) {
+    if (!e) return '未知错误';
+    if (typeof e === 'string') return e;
+    return e.message || e.toString ? (e.message || String(e)) : '未知错误';
+  }
+  function ready() {
+    if (document.readyState !== 'loading') return Promise.resolve();
+    return new Promise(function (resolve) { document.addEventListener('DOMContentLoaded', resolve); });
+  }
+  function b64ToBytes(b64) {
+    var clean = String(b64 || '').trim();
+    var bin = atob(clean);
+    var len = bin.length;
+    var out = new Uint8Array(len);
+    for (var i = 0; i < len; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function gunzip(bytes) {
+    if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('DecompressionStream 不可用'));
+    var ds = new DecompressionStream('gzip');
+    var stream = new Blob([bytes]).stream().pipeThrough(ds);
+    return new Response(stream).arrayBuffer().then(function (ab) { return new Uint8Array(ab); });
+  }
+  function inlineBlockText(id) {
+    var el = document.getElementById(id);
+    return el ? (el.textContent || '').trim() : '';
+  }
+
+  /* ============ 方向 ============ */
+  function detectDir(text) {
+    return /[\u3400-\u4dbf\u4e00-\u9fff]/.test(text) ? 'zh-en' : 'en-zh';
+  }
+  function activeDir() {
+    return state.dirMode === 'auto' ? state.detected : state.dirMode;
+  }
+  function conf() { return MODELS[activeDir()]; }
+
+  function syncDirectionUI() {
+    var dir = activeDir();
+    var c = MODELS[dir];
+    if (labelEl) labelEl.textContent = c.label;
+    if (input) input.setAttribute('placeholder', c.placeholder);
+    var tabs = [[tabAuto, state.dirMode === 'auto'], [tabZhEn, state.dirMode === 'zh-en'], [tabEnZh, state.dirMode === 'en-zh']];
+    for (var i = 0; i < tabs.length; i++) {
+      var el = tabs[i][0], on = tabs[i][1];
+      if (!el) continue;
+      el.setAttribute('aria-selected', on ? 'true' : 'false');
+      if (on) el.classList.add('translate-dirbar__tab--active');
+      else el.classList.remove('translate-dirbar__tab--active');
+    }
+    if (modelSub) modelSub.textContent = c.short + ' · ' + c.id + ' · dtype q8';
+    renderModelPanel();
+  }
+  function setMode(mode) {
+    state.dirMode = mode;
+    if (mode === 'auto') state.detected = detectDir(input ? input.value : '');
+    syncDirectionUI();
+  }
+
+  /* ============ 错误 / 计数 ============ */
+  function setError(msg) {
+    if (!errorEl) return;
+    if (!msg) {
+      errorEl.hidden = true;
+      errorEl.textContent = '';
+      errorEl.removeAttribute('role');
+      input.setAttribute('aria-invalid', 'false');
+    } else {
+      errorEl.hidden = false;
+      errorEl.textContent = msg;
+      errorEl.setAttribute('role', 'alert');
+      input.setAttribute('aria-invalid', 'true');
+    }
+  }
+  function updateCount() {
+    var n = (input.value || '').length;
+    if (countEl) {
+      countEl.textContent = n + ' / ' + MAX_CHARS + ' 字';
+      countEl.className = n > MAX_CHARS ? 'translate-count translate-count--over' : 'translate-count';
+    }
+  }
+
+  /* ============ 引擎加载 ============ */
+  function setLibLabel(label) {
+    state.lib.label = label;
+    if (infoEngine) infoEngine.textContent = label;
+  }
+
+  function ensureLib() {
+    if (state.lib.status === 'ready' && libPromise) return libPromise;
+    if (libPromise) return libPromise;
+    state.lib.status = 'loading';
+    libPromise = (async function () {
+      var lastErr = null;
+      for (var i = 0; i < CDN_ENTRIES.length; i++) {
+        var entry = CDN_ENTRIES[i];
+        setLibLabel('正在加载（CDN ' + (i + 1) + '/' + CDN_ENTRIES.length + '）…');
+        setModelMeta('正在加载翻译引擎（CDN ' + (i + 1) + '/' + CDN_ENTRIES.length + ' · ' + hostOf(entry) + '）…');
+        try {
+          var mod = await withTimeout(import(/* webpackIgnore: true */ entry), CDN_TIMEOUT, 'CDN 超时');
+          if (!mod || !mod.pipeline || !mod.env) throw new Error('CDN 模块不完整');
+          state.lib.source = 'cdn';
+          state.lib.cdnBase = entry;
+          state.lib.status = 'ready';
+          setLibLabel('CDN · ' + hostOf(entry));
+          return mod;
+        } catch (e) {
+          lastErr = e;
+        }
+      }
+      /* 全部 CDN 失败 → 页面内嵌回退 */
+      setLibLabel('正在加载内嵌引擎…');
+      setModelMeta('CDN 不可用，正在改用页面内嵌的翻译引擎（无需网络）…');
+      await ready();
+      var b64 = inlineBlockText('tfjs-inline');
+      if (!b64) throw new Error('页面内嵌引擎缺失' + (lastErr ? '，且 CDN 不可用：' + errText(lastErr) : ''));
+      var bytes = b64ToBytes(b64);
+      var blob = new Blob([bytes], { type: 'text/javascript' });
+      var url = URL.createObjectURL(blob);
+      var inlineMod;
+      try {
+        inlineMod = await import(/* webpackIgnore: true */ url);
+      } finally {
+        setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 30000);
+      }
+      if (!inlineMod || !inlineMod.pipeline || !inlineMod.env) throw new Error('页面内嵌引擎无法执行');
+      state.lib.source = 'inline';
+      state.lib.cdnBase = null;
+      state.lib.status = 'ready';
+      setLibLabel('页面内嵌（CDN 不可用）');
+      return inlineMod;
+    })();
+    libPromise.catch(function () {
+      state.lib.status = 'error';
+      libPromise = null;
+    });
+    return libPromise;
+  }
+
+  /* ============ WASM 运行库 ============ */
+  function onnxWasmEnv(mod) {
+    var env = mod.env;
+    if (!env.backends) env.backends = {};
+    if (!env.backends.onnx) env.backends.onnx = {};
+    if (!env.backends.onnx.wasm) env.backends.onnx.wasm = {};
+    return env.backends.onnx.wasm;
+  }
+
+  function headOk(url, ms) {
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, ms || PROBE_TIMEOUT);
+    return fetch(url, { method: 'HEAD', signal: ctrl.signal, mode: 'cors', cache: 'no-store' })
+      .then(function (res) { return !!res && res.ok; })
+      .catch(function () { return false; })
+      .then(function (ok) { clearTimeout(timer); return ok; });
+  }
+
+  function useInlineWasm(mod) {
+    if (wasmPromise) return wasmPromise;
+    wasmPromise = (async function () {
+      await ready();
+      setWasmLabel('正在准备内嵌 WASM…');
+      setModelMeta('正在准备内嵌 WASM 运行库（约 21MB，解压后使用）…');
+      var mjsB64 = inlineBlockText('ort-mjs-inline');
+      var wasmB64 = inlineBlockText('ort-wasm-gz-inline');
+      if (!mjsB64 || !wasmB64) throw new Error('页面内嵌 WASM 运行库缺失');
+      var mjsBlob = new Blob([b64ToBytes(mjsB64)], { type: 'text/javascript' });
+      var gzBytes = b64ToBytes(wasmB64);
+      var wasmBytes = await gunzip(gzBytes);
+      var wasmBlob = new Blob([wasmBytes], { type: 'application/wasm' });
+      var mjsUrl = URL.createObjectURL(mjsBlob);
+      var wasmUrl = URL.createObjectURL(wasmBlob);
+      var wasm = onnxWasmEnv(mod);
+      wasm.wasmPaths = { mjs: mjsUrl, wasm: wasmUrl };
+      wasm.numThreads = 1;
+      state.wasm.mode = 'inline';
+      setWasmLabel('页面内嵌（解压 ' + fmtMB(wasmBytes.length) + '）');
+      return wasm;
+    })();
+    wasmPromise.catch(function () { wasmPromise = null; });
+    return wasmPromise;
+  }
+
+  async function ensureWasm(mod) {
+    var wasm = onnxWasmEnv(mod);
+    wasm.numThreads = 1;
+    if (state.wasm.mode) return wasm;
+    /* 引擎来自 CDN：优先同源 CDN 的 WASM；探测失败则回退内嵌 */
+    if (state.lib.source === 'cdn' && state.lib.cdnBase) {
+      var base = state.lib.cdnBase + '/dist/';
+      setWasmLabel('探测 CDN WASM…');
+      var ok = await headOk(base + 'ort-wasm-simd-threaded.jsep.mjs', 3000);
+      if (ok) {
+        wasm.wasmPaths = base;
+        state.wasm.mode = 'cdn';
+        setWasmLabel('CDN · ' + hostOf(base));
+        return wasm;
+      }
+    }
+    return useInlineWasm(mod);
+  }
+
+  function setWasmLabel(label) {
+    state.wasm.label = label;
+    if (infoWasm) infoWasm.textContent = label;
+  }
+
+  /* ============ 模型源与缓存 ============ */
+  /* 自定义模型源（可选）：localStorage 里存一个 URL 数组即可优先使用自建镜像/内网源。 */
+  function modelHosts() {
+    var list = MODEL_HOSTS.slice();
+    try {
+      var raw = LS && LS.getItem(HOSTS_KEY);
+      if (raw) {
+        var custom = JSON.parse(raw);
+        if (Object.prototype.toString.call(custom) === '[object Array]') {
+          for (var i = custom.length - 1; i >= 0; i--) {
+            var h = String(custom[i] || '');
+            if (!h) continue;
+            if (h.slice(-1) !== '/') h += '/';
+            if (list.indexOf(h) < 0) list.unshift(h);
+          }
+        }
+      }
+    } catch (e) {}
+    return list;
+  }
+
+  function hasCacheApi() {
+    return typeof caches !== 'undefined' && !!caches.open;
+  }
+
+  function cacheApi() {
+    if (!hasCacheApi()) return null;
+    return caches.open(CACHE_NAME).catch(function () { return null; });
+  }
+
+  /* 运行环境没有 Cache Storage（非安全上下文 / 旧浏览器）时，改用 IndexedDB 缓存模型文件。
+     通过 transformers.js 的 env.customCache 接入，接口与 Web Cache API 同形：match(key) / put(key, Response)。 */
+  var IDB_NAME = 'wq-neural-cache';
+  var IDB_STORE = 'files';
+  var idbPromise = null;
+
+  function hasIdb() {
+    return typeof indexedDB !== 'undefined';
+  }
+
+  function idbOpen() {
+    if (idbPromise) return idbPromise;
+    idbPromise = new Promise(function (resolve) {
+      if (!hasIdb()) { resolve(null); return; }
+      try {
+        var req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = function () {
+          var db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+        };
+        req.onsuccess = function () { resolve(req.result); };
+        req.onerror = function () { resolve(null); };
+        req.onblocked = function () { resolve(null); };
+      } catch (e) { resolve(null); }
+    });
+    return idbPromise;
+  }
+
+  function idbGet(key) {
+    return idbOpen().then(function (db) {
+      if (!db) return null;
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction(IDB_STORE, 'readonly');
+          var req = tx.objectStore(IDB_STORE).get(key);
+          req.onsuccess = function () { resolve(req.result || null); };
+          req.onerror = function () { resolve(null); };
+        } catch (e) { resolve(null); }
+      });
+    });
+  }
+
+  function idbPut(key, rec) {
+    return idbOpen().then(function (db) {
+      if (!db) return false;
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).put(rec, key);
+          tx.oncomplete = function () { resolve(true); };
+          tx.onerror = function () { resolve(false); };
+          tx.onabort = function () { resolve(false); };
+        } catch (e) { resolve(false); }
+      });
+    });
+  }
+
+  function idbKeys() {
+    return idbOpen().then(function (db) {
+      if (!db) return [];
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction(IDB_STORE, 'readonly');
+          var req = tx.objectStore(IDB_STORE).getAllKeys();
+          req.onsuccess = function () { resolve(req.result || []); };
+          req.onerror = function () { resolve([]); };
+        } catch (e) { resolve([]); }
+      });
+    });
+  }
+
+  function makeIdbCache() {
+    function keyOf(request) {
+      if (typeof request === 'string') return request;
+      if (request && request.url) return request.url;
+      return String(request);
+    }
+    return {
+      match: function (request) {
+        return idbGet(keyOf(request)).then(function (rec) {
+          if (!rec || !rec.body) return undefined;
+          var headers = new Headers();
+          if (rec.headers) {
+            for (var i = 0; i < rec.headers.length; i++) {
+              try { headers.set(rec.headers[i][0], rec.headers[i][1]); } catch (e) {}
+            }
+          }
+          try {
+            return new Response(rec.body, { status: rec.status || 200, statusText: rec.statusText || 'OK', headers: headers });
+          } catch (e) { return undefined; }
+        });
+      },
+      put: function (request, response) {
+        if (!response) return Promise.resolve();
+        var src;
+        try { src = response.clone ? response.clone() : response; } catch (e) { src = response; }
+        return src.arrayBuffer().then(function (buf) {
+          var headers = [];
+          try {
+            if (response.headers && response.headers.forEach) {
+              response.headers.forEach(function (v, k) { headers.push([k, v]); });
+            }
+          } catch (e) {}
+          return idbPut(keyOf(request), {
+            body: buf,
+            status: response.status || 200,
+            statusText: response.statusText || 'OK',
+            headers: headers,
+            ts: Date.now()
+          });
+        }).catch(function () {});
+      }
+    };
+  }
+
+  function cacheKindLabel() {
+    if (hasCacheApi()) return 'Cache Storage';
+    if (hasIdb()) return 'IndexedDB';
+    return '';
+  }
+
+  async function cachedUrls() {
+    var urls = [];
+    var cache = await cacheApi();
+    if (cache) {
+      try {
+        var keys = await cache.keys();
+        urls = keys.map(function (r) { return r.url || ''; });
+      } catch (e) { urls = []; }
+    }
+    if (!urls.length && hasIdb()) {
+      try { urls = await idbKeys(); } catch (e2) { urls = []; }
+    }
+    return urls;
+  }
+
+  async function cachedHostFor(modelId) {
+    var urls = await cachedUrls();
+    if (!urls.length) return null;
+    var hosts = modelHosts();
+    for (var i = 0; i < hosts.length; i++) {
+      var host = hosts[i];
+      var prefix = host + modelId + '/resolve/main/';
+      var hasEnc = false, hasDec = false;
+      for (var k = 0; k < urls.length; k++) {
+        if (urls[k].indexOf(prefix) !== 0) continue;
+        var rest = urls[k].slice(prefix.length);
+        if (rest.indexOf('onnx/encoder_model') === 0) hasEnc = true;
+        if (rest.indexOf('onnx/decoder_model_merged') === 0) hasDec = true;
+      }
+      if (hasEnc && hasDec) return host;
+    }
+    return null;
+  }
+
+  function probeHostOnce(host, modelId, timeout) {
+    var url = host + modelId + '/resolve/main/config.json';
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, timeout || PROBE_TIMEOUT);
+    return fetch(url, { method: 'GET', mode: 'cors', cache: 'no-store', referrerPolicy: 'no-referrer', signal: ctrl.signal })
+      .then(function (res) { return res.ok ? res.text() : Promise.reject(new Error('HTTP ' + res.status)); })
+      .then(function () { clearTimeout(timer); return true; })
+      .catch(function () { clearTimeout(timer); return false; });
+  }
+
+  /* 镜像偶发 5xx / 连接重置，多探几次再放弃；首选源超时更短，避免在不可用网络上久等 */
+  async function probeHost(host, modelId, attempts) {
+    var tries = attempts || 3;
+    var timeout = tries > 2 ? PROBE_TIMEOUT : 3500;
+    for (var i = 0; i < tries; i++) {
+      if (await probeHostOnce(host, modelId, timeout)) return true;
+      if (i < tries - 1) await new Promise(function (r) { setTimeout(r, 400 + i * 400); });
+    }
+    return false;
+  }
+
+  async function chooseHost(modelId) {
+    var cachedHost = await cachedHostFor(modelId);
+    if (cachedHost) return { host: cachedHost, cached: true };
+    var order = modelHosts();
+    var remembered = null;
+    try { remembered = LS && LS.getItem(HOST_KEY); } catch (e) {}
+    if (remembered && order.indexOf(remembered) > 0) {
+      order.splice(order.indexOf(remembered), 1);
+      order.unshift(remembered);
+    }
+    for (var i = 0; i < order.length; i++) {
+      var ok = await probeHost(order[i], modelId, i === 0 ? 2 : 3);
+      if (ok) {
+        try { if (LS) LS.setItem(HOST_KEY, order[i]); } catch (e) {}
+        return { host: order[i], cached: false };
+      }
+    }
+    throw new Error('模型源不可达（' + order.map(hostOf).join(' / ') + ' 均无法访问）。首次使用需联网下载模型，请检查网络后重试。');
+  }
+
+  /* ============ 模型加载 ============ */
+  function modelState(dir) { return state.model[dir]; }
+
+  /* 进度回调极密集（每收到一个 chunk 一次），用 rAF 合并渲染 */
+  var renderQueued = false;
+  function queuePanelRender() {
+    if (renderQueued) return;
+    renderQueued = true;
+    var raf = window.requestAnimationFrame || function (fn) { return setTimeout(fn, 60); };
+    raf(function () { renderQueued = false; renderModelPanel(); });
+  }
+
+  function setModelMeta(text) {
+    if (modelMeta) modelMeta.textContent = text;
+  }
+
+  function makeProgress(dir) {
+    var ms = modelState(dir);
+    return function (ev) {
+      if (!ev || !ev.name) return;
+      var name = ev.file || ev.name;
+      var rec = ms.files[name] || (ms.files[name] = { loaded: 0, total: 0, done: false });
+      if (ev.status === 'progress') {
+        rec.loaded = ev.loaded || 0;
+        rec.total = ev.total || rec.total || 0;
+        rec.done = !!rec.total && rec.loaded >= rec.total;
+      } else if (ev.status === 'done') {
+        rec.done = true;
+        if (rec.total) rec.loaded = rec.total;
+      } else if (ev.status === 'initiate') {
+        rec.initiated = true;
+      } else {
+        return;
+      }
+      updateProgress(dir, name, rec);
+    };
+  }
+
+  function updateProgress(dir, currentFile, currentRec) {
+    var ms = modelState(dir);
+    var total = 0, loaded = 0;
+    for (var k in TRACKED) {
+      if (!Object.prototype.hasOwnProperty.call(TRACKED, k)) continue;
+      total += TRACKED[k];
+      var r = ms.files[k];
+      if (!r) continue;
+      loaded += r.done ? TRACKED[k] : Math.min(TRACKED[k], r.loaded || 0);
+    }
+    ms.pct = total > 0 ? Math.min(100, Math.round(loaded / total * 100)) : 0;
+    ms.file = currentFile || ms.file;
+    ms.filePct = currentRec && currentRec.total ? Math.round(Math.min(1, currentRec.loaded / currentRec.total) * 100) : 0;
+    ms.fileBytes = currentRec ? { loaded: currentRec.loaded, total: currentRec.total } : null;
+    queuePanelRender();
+  }
+
+  async function loadPipeline(dir) {
+    var model = MODELS[dir];
+    var ms = modelState(dir);
+    if (ms.pipe) return ms.pipe;
+    if (ms.promise) return ms.promise;
+
+    ms.status = 'loading';
+    ms.error = '';
+    ms.pct = 0;
+    ms.files = {};
+    renderModelPanel();
+
+    ms.promise = (async function () {
+      var mod = await ensureLib();
+      var env = mod.env;
+      env.allowRemoteModels = true;
+      env.allowLocalModels = false;
+      /* 优先原生 Cache Storage；非安全上下文等不可用场景回退 IndexedDB 自定义缓存 */
+      if (hasCacheApi()) {
+        env.useBrowserCache = true;
+        env.useCustomCache = false;
+        env.customCache = null;
+      } else if (hasIdb()) {
+        env.useBrowserCache = false;
+        env.useCustomCache = true;
+        env.customCache = makeIdbCache();
+      } else {
+        env.useBrowserCache = false;
+        env.useCustomCache = false;
+        env.customCache = null;
+      }
+
+      setModelMeta('正在确定模型源（huggingface.co → hf-mirror.com）…');
+      var pick = await chooseHost(model.id);
+      ms.host = pick.host;
+      ms.cached = pick.cached;
+      env.remoteHost = pick.host;
+      renderModelPanel();
+
+      await ensureWasm(mod);
+
+      setModelMeta('正在加载模型 ' + model.id + '（dtype q8，首次约 120MB，请保持联网）…');
+      var progress = makeProgress(dir);
+      var pipe;
+      try {
+        pipe = await mod.pipeline('translation', model.id, {
+          dtype: 'q8',
+          device: 'wasm',
+          progress_callback: progress
+        });
+      } catch (e) {
+        throw new Error('模型加载失败：' + errText(e));
+      }
+      ms.pipe = pipe;
+      ms.status = 'ready';
+      ms.pct = 100;
+      ms.cached = pick.cached;
+      renderModelPanel();
+      return pipe;
+    })();
+
+    ms.promise.catch(function (e) {
+      ms.status = 'error';
+      ms.error = errText(e);
+      ms.promise = null;
+      renderModelPanel();
+    });
+    return ms.promise;
+  }
+
+  /* ============ 模型面板渲染 ============ */
+  function renderModelPanel() {
+    var dir = activeDir();
+    var ms = modelState(dir);
+
+    var badgeCls = 'badge';
+    var badgeText = '未加载';
+    if (ms.status === 'loading') { badgeText = '加载中…'; }
+    else if (ms.status === 'ready') { badgeText = ms.cached ? '已就绪（本地已缓存）' : '已就绪'; badgeCls = 'badge badge--ok'; }
+    else if (ms.status === 'error') { badgeText = '加载失败'; badgeCls = 'badge badge--warn'; }
+    if (modelBadge) { modelBadge.className = badgeCls; modelBadge.textContent = badgeText; }
+
+    var showProgress = ms.status === 'loading' || ms.status === 'error' || ms.status === 'ready';
+    if (modelProgress) modelProgress.hidden = !showProgress;
+    if (showProgress) {
+      var pct = ms.status === 'ready' ? 100 : (ms.pct || 0);
+      if (modelFill) modelFill.style.width = pct + '%';
+      if (modelTrack) modelTrack.setAttribute('aria-valuenow', String(pct));
+      if (modelPct) modelPct.textContent = pct + '%';
+      if (modelFile) {
+        if (ms.status === 'ready') modelFile.textContent = ms.cached ? '模型已从本地缓存载入，未重新下载' : '模型已下载并缓存到浏览器（' + (cacheKindLabel() || '本地缓存') + '）';
+        else if (ms.file) {
+          var extra = ms.fileBytes && ms.fileBytes.total
+            ? '（' + fmtMB(ms.fileBytes.loaded) + ' / ' + fmtMB(ms.fileBytes.total) + ' · ' + ms.filePct + '%）'
+            : '';
+          modelFile.textContent = ms.file + ' ' + extra;
+        } else if (ms.status === 'error') modelFile.textContent = '加载中断';
+        else modelFile.textContent = '正在准备…';
+      }
+    }
+
+    if (ms.status === 'idle') setModelMeta('首次使用需联网下载模型（约 120MB），之后浏览器本地缓存，可离线复用。');
+    else if (ms.status === 'ready') setModelMeta(ms.cached
+      ? '模型已在本地缓存并可复用；断网时可直接翻译。'
+      : '模型已下载并缓存到浏览器；下次打开无需重新下载，可离线使用。');
+    else if (ms.status === 'error') {
+      var retryHint = /fetch|network|Failed|加载失败|超时/i.test(ms.error || '')
+        ? '；已下载完成的文件仍保留在浏览器缓存中，点「重试加载」可续传'
+        : '';
+      setModelMeta(ms.error + retryHint);
+    }
+
+    if (modelRetry) modelRetry.hidden = ms.status !== 'error';
+
+    if (infoHost) infoHost.textContent = ms.host ? hostOf(ms.host) : '—';
+    if (infoCache) infoCache.textContent = ms.status === 'ready'
+      ? (ms.cached ? '命中缓存' : '已写入缓存')
+      : (ms.cached ? '命中缓存' : (ms.status === 'idle' ? '未检测' : '未命中'));
+  }
+
+  /* ============ 分段与分句 ============ */
+  var ABBR = ['mr', 'mrs', 'ms', 'dr', 'prof', 'sr', 'jr', 'st', 'vs', 'etc', 'e.g', 'i.e', 'a.m', 'p.m', 'no', 'fig', 'inc', 'ltd', 'co'];
+  var MAX_SENT = 380;
+
+  function splitSentences(line, dir) {
+    var out = [];
+    if (!line) return out;
+    var buf = '';
+    var i = 0;
+    var n = line.length;
+    while (i < n) {
+      var ch = line.charAt(i);
+      buf += ch;
+      var isEnd = false;
+      if (dir === 'zh-en') {
+        isEnd = '。！？；!?;'.indexOf(ch) >= 0 || (ch === '.' && /[a-zA-Z0-9]/.test(line.charAt(i - 1) || '') === false);
+      } else {
+        isEnd = ch === '.' || ch === '!' || ch === '?';
+      }
+      if (isEnd) {
+        /* 吞掉紧随的引号/括号 */
+        while (i + 1 < n && '”’"\')）」』'.indexOf(line.charAt(i + 1)) >= 0) { buf += line.charAt(i + 1); i++; }
+        /* 英文句点需后接空白或结尾，且不是缩写/小数 */
+        var ok = true;
+        if (ch === '.') {
+          var next = line.charAt(i + 1);
+          if (next && !/\s/.test(next)) ok = false;
+          if (/\d/.test(line.charAt(i - 1) || '') && /\d/.test(next || '')) ok = false;
+          if (ok) {
+            var word = (buf.match(/([A-Za-z][A-Za-z.]*)\.$/) || [])[1] || '';
+            if (word && ABBR.indexOf(word.toLowerCase().replace(/\./g, '.')) >= 0) ok = false;
+            if (word && ABBR.indexOf(word.toLowerCase()) >= 0) ok = false;
+          }
+        }
+        if (ok) { out.push(buf); buf = ''; }
+      }
+      i++;
+    }
+    if (buf.trim()) out.push(buf);
+
+    /* 超长句按逗号/顿号/冒号再切（不用后行断言，兼容性更稳） */
+    var res = [];
+    for (var s = 0; s < out.length; s++) {
+      var seg = out[s];
+      if (seg.length <= MAX_SENT) { res.push(seg); continue; }
+      var parts = [];
+      var acc = '';
+      for (var q = 0; q < seg.length; q++) {
+        acc += seg.charAt(q);
+        if ('，,、:：;；'.indexOf(seg.charAt(q)) >= 0) { parts.push(acc); acc = ''; }
+      }
+      if (acc) parts.push(acc);
+      var cur = '';
+      for (var p = 0; p < parts.length; p++) {
+        if (cur && (cur.length + parts[p].length) > MAX_SENT) { res.push(cur); cur = ''; }
+        cur += parts[p];
+        while (cur.length > MAX_SENT) { res.push(cur.slice(0, MAX_SENT)); cur = cur.slice(MAX_SENT); }
+      }
+      if (cur) res.push(cur);
+    }
+    var cleaned = [];
+    for (var j = 0; j < res.length; j++) {
+      if (String(res[j]).trim()) cleaned.push(res[j]);
+    }
+    return cleaned;
+  }
+
+  /* 输入 → 结构：行（空行保留）/ 句 */
+  function buildPlan(text, dir) {
+    var lines = String(text).replace(/\r\n?/g, '\n').split('\n');
+    var plan = [];
+    var unique = {};
+    var queue = [];
+    for (var i = 0; i < lines.length; i++) {
+      var raw = lines[i];
+      var indent = (raw.match(/^\s*/) || [''])[0];
+      var body = raw.slice(indent.length).replace(/\s+$/, '');
+      if (!body) { plan.push({ blank: true, raw: raw }); continue; }
+      var sents = splitSentences(body, dir);
+      if (!sents.length) { plan.push({ blank: true, raw: raw }); continue; }
+      var refs = [];
+      for (var s = 0; s < sents.length; s++) {
+        var key = sents[s].trim();
+        if (key && !Object.prototype.hasOwnProperty.call(unique, key)) {
+          unique[key] = queue.length;
+          queue.push(key);
+        }
+        refs.push(key || '');
+      }
+      plan.push({ blank: false, indent: indent, refs: refs });
+    }
+    return { plan: plan, queue: queue, index: unique };
+  }
+
+  /* ============ 推理 ============ */
+  function maxNewTokens(dir, text) {
+    var base = dir === 'zh-en' ? Math.ceil(text.length * 1.6) + 16 : Math.ceil(text.length * 0.9) + 16;
+    return Math.max(64, Math.min(512, base));
+  }
+
+  /* 生成参数：默认贪心解码；需要时可通过 __wqNeural.setGenOptions 覆盖（验收对比用） */
+  var gen = {};
+
+  function genOptions(dir, text) {
+    var o = { max_new_tokens: maxNewTokens(dir, text) };
+    for (var k in gen) {
+      if (Object.prototype.hasOwnProperty.call(gen, k)) o[k] = gen[k];
+    }
+    return o;
+  }
+
+  /* 逐句推理：opus-mt 的 MarianTokenizer 在批量（padding）时会用非特殊 token 补齐短句，
+     实测会把补齐位解码成 "!" 等噪声（"Hello, world!!!!!!!!"），因此一句一调，保证译文干净。 */
+  async function runQueue(pipe, queue, dir, onProgress) {
+    var out = new Array(queue.length);
+    for (var i = 0; i < queue.length; i++) {
+      var text = queue[i];
+      var res;
+      try {
+        res = await pipe(text, genOptions(dir, text));
+      } catch (e) {
+        throw new Error('推理失败：' + errText(e));
+      }
+      var item = Array.isArray(res) ? res[0] : res;
+      var txt = item && item.translation_text != null ? String(item.translation_text) : '';
+      out[i] = dir === 'en-zh' ? normalizeZh(txt) : txt;
+      if (onProgress) onProgress(i + 1, queue.length);
+    }
+    return out;
+  }
+
+  /* 中文译文排版收尾：opus-mt-en-zh 会输出半角逗号并重复句末标点（"你好,世界!!"），
+     这里只做确定性的标点归一 —— 中文语境内的 , ! ? : ; 转全角、去掉相邻空格、折叠重复标点。
+     不动数字/英文片段（如 1,000、Code, Review）。 */
+  function isCjkChar(ch) {
+    if (!ch) return false;
+    var c = ch.charCodeAt(0);
+    return (c >= 0x3400 && c <= 0x4dbf) || (c >= 0x4e00 && c <= 0x9fff) ||
+      (c >= 0x3000 && c <= 0x303f) || (c >= 0xff00 && c <= 0xffef);
+  }
+
+  function normalizeZh(s) {
+    var str = String(s == null ? '' : s);
+    var map = { ',': '，', '!': '！', '?': '？', ':': '：', ';': '；' };
+    var out = '';
+    for (var i = 0; i < str.length; i++) {
+      var ch = str.charAt(i);
+      if (Object.prototype.hasOwnProperty.call(map, ch)) {
+        var prev = out.charAt(out.length - 1);
+        var next = str.charAt(i + 1);
+        if (isCjkChar(prev) || isCjkChar(next)) {
+          while (out.length && out.charAt(out.length - 1) === ' ') out = out.slice(0, -1);
+          out += map[ch];
+          while (str.charAt(i + 1) === ' ') i++;
+          continue;
+        }
+      }
+      out += ch;
+    }
+    return out.replace(/([，。！？：；、])\1+/g, '$1');
+  }
+
+  /* en→zh 常见丢句末标点，拼段时补一个句号，避免多句黏成一句 */
+  function ensureZhEnd(t) {
+    if (!t) return t;
+    var last = t.charAt(t.length - 1);
+    if ('。！？…；：!?;.”’』」）)'.indexOf(last) >= 0) return t;
+    return t + '。';
+  }
+
+  function assemble(planInfo, translated, dir) {
+    var joiner = MODELS[dir].joiner;
+    var lines = [];
+    var missing = [];
+    for (var i = 0; i < planInfo.plan.length; i++) {
+      var item = planInfo.plan[i];
+      if (item.blank) { lines.push(''); continue; }
+      var parts = [];
+      for (var r = 0; r < item.refs.length; r++) {
+        var key = item.refs[r];
+        if (!key) continue;
+        var idx = planInfo.index[key];
+        var t = translated[idx];
+        if (t == null || !String(t).trim()) { t = key; if (missing.indexOf(key) < 0) missing.push(key); }
+        var part = String(t).trim();
+        if (dir === 'en-zh' && part) part = ensureZhEnd(part);
+        parts.push(part);
+      }
+      lines.push((item.indent || '') + parts.join(joiner));
+    }
+    return { text: lines.join('\n'), missing: missing };
+  }
+
+  /* ============ 结果渲染 ============ */
+  function showIdle() {
+    var dir = activeDir();
+    resultEl.innerHTML =
+      '<div class="state-panel">' +
+        '<div class="state-panel__emoji" aria-hidden="true">🧠</div>' +
+        '<h2>等待输入' + (dir === 'zh-en' ? '中文' : '英文') + '文本</h2>' +
+        '<p>输入文本后点击「翻译」或按 Ctrl / Cmd + Enter，译文将按原段落、空行与换行呈现。</p>' +
+      '</div>';
+  }
+
+  function showError(msg, withRetry) {
+    resultEl.innerHTML =
+      '<div class="state-panel state-panel--error" role="alert">' +
+        '<div class="state-panel__emoji" aria-hidden="true">⚠️</div>' +
+        '<h2>翻译未能完成</h2>' +
+        '<p>' + esc(msg) + '</p>' +
+        (withRetry ? '<button class="btn btn--secondary btn--sm" type="button" id="retry-translate">重试</button>' : '') +
+      '</div>';
+    var btn = document.getElementById('retry-translate');
+    if (btn) btn.addEventListener('click', function () { doTranslate(); });
+  }
+
+  function showBusy(title, detail) {
+    resultEl.innerHTML =
+      '<div class="state-panel">' +
+        '<div class="state-panel__emoji" aria-hidden="true">⏳</div>' +
+        '<h2>' + esc(title) + '</h2>' +
+        '<p id="busy-detail">' + esc(detail || '') + '</p>' +
+      '</div>';
+  }
+  function updateBusy(detail) {
+    var el = document.getElementById('busy-detail');
+    if (el) el.textContent = detail;
+  }
+
+  function showResult(res, meta) {
+    var c = MODELS[res.dir];
+    var notice = '';
+    if (res.missing && res.missing.length) {
+      var frags = res.missing.slice(0, 8).map(esc).join('、');
+      notice +=
+        '<div class="translate-notice" role="status">' +
+          '<strong>有 ' + res.missing.length + ' 句未返回译文，已保留原文</strong>' +
+          '<span>' + frags + (res.missing.length > 8 ? ' 等' : '') + '</span>' +
+        '</div>';
+    }
+    resultEl.innerHTML =
+      '<article class="translate-card">' +
+        '<header class="translate-card__head">' +
+          '<div>' +
+            '<h2 class="panel__title">' + esc(c.outTitle) + '</h2>' +
+            '<p class="panel__subtitle">' + esc(c.short) + ' · ' + esc(c.id) + ' · dtype q8 · 模型源 ' + esc(hostOf(meta.host)) + '</p>' +
+          '</div>' +
+          '<div class="translate-card__actions">' +
+            '<span class="badge badge--accent">' + res.sentences + ' 句 · ' + res.ms + ' ms</span>' +
+            '<button class="btn btn--secondary btn--sm" type="button" id="translate-copy">复制译文</button>' +
+          '</div>' +
+        '</header>' +
+        '<div class="translate-output" id="translate-output"></div>' +
+        notice +
+      '</article>';
+    document.getElementById('translate-output').textContent = res.text;
+    var copyBtn = document.getElementById('translate-copy');
+    if (copyBtn) copyBtn.addEventListener('click', function () { copyOutput(copyBtn, res.text); });
+  }
+
+  var copyTimer = null;
+  function legacyCopy(text, done) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    ta.style.top = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = !!document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    done(ok);
+  }
+  function copyOutput(btn, text) {
+    if (!text) return;
+    if (copyTimer) { clearTimeout(copyTimer); copyTimer = null; }
+    function done(ok) {
+      btn.textContent = ok ? '已复制' : '复制失败';
+      copyTimer = setTimeout(function () { btn.textContent = '复制译文'; copyTimer = null; }, 2400);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        navigator.clipboard.writeText(text).then(function () { done(true); }, function () { legacyCopy(text, done); });
+        return;
+      } catch (e) {}
+    }
+    legacyCopy(text, done);
+  }
+
+  /* ============ 主流程 ============ */
+  function setBusy(on) {
+    state.busy = on;
+    if (submitBtn) submitBtn.disabled = on;
+    if (clearBtn) clearBtn.disabled = on;
+  }
+
+  async function doTranslate() {
+    if (state.busy) return;
+    var dir = activeDir();
+    var c = MODELS[dir];
+    setError('');
+    var text = input.value || '';
+
+    if (!text.trim()) {
+      setError(c.empty);
+      showError(c.empty, false);
+      input.focus();
+      return;
+    }
+    if (text.length > MAX_CHARS) {
+      var msg = '文本长度 ' + text.length + ' 字，超过上限 ' + MAX_CHARS + ' 字，请精简后再翻译。';
+      setError(msg);
+      showError(msg, false);
+      input.focus();
+      return;
+    }
+
+    setBusy(true);
+    var t0 = (window.performance && performance.now) ? performance.now() : Date.now();
+    try {
+      var ms = modelState(dir);
+      if (!ms.pipe) {
+        showBusy('正在加载翻译模型…', '首次使用需从网络下载约 120MB 模型，下载后浏览器会自动缓存。');
+        await loadPipeline(dir);
+      }
+      var planInfo = buildPlan(text, dir);
+      if (!planInfo.queue.length) {
+        setError(c.empty);
+        showError(c.empty, false);
+        setBusy(false);
+        return;
+      }
+      showBusy('正在翻译…', '共 ' + planInfo.queue.length + ' 句（相同句子自动复用，结果按原段落拼回）。');
+      var pipe = ms.pipe;
+      var translated = await runQueue(pipe, planInfo.queue, dir, function (done, total) {
+        updateBusy('已完成 ' + done + ' / ' + total + ' 句…');
+      });
+      var assembled = assemble(planInfo, translated, dir);
+      var t1 = (window.performance && performance.now) ? performance.now() : Date.now();
+      if (!assembled.text || !assembled.text.trim()) {
+        showError('模型没有返回任何译文（输入：' + text.length + ' 字）。请重试，或缩短文本后再试。', true);
+        return;
+      }
+      state.result = {
+        dir: dir,
+        text: assembled.text,
+        missing: assembled.missing,
+        sentences: planInfo.queue.length,
+        ms: Math.round(t1 - t0)
+      };
+      showResult(state.result, { host: ms.host || (ms.host = '') });
+    } catch (e) {
+      var em = errText(e);
+      showError(em, true);
+      var st = modelState(dir);
+      if (st.status === 'error') { /* 面板已显示 */ }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function retryModel() {
+    var dir = activeDir();
+    var ms = modelState(dir);
+    var wasmBroken = /WebAssembly|onnxruntime|wasm|initialize/i.test(ms.error || '');
+    if (wasmBroken) { location.reload(); return; }
+    ms.status = 'idle';
+    ms.error = '';
+    ms.files = {};
+    ms.pct = 0;
+    ms.promise = null;
+    ms.pipe = null;
+    renderModelPanel();
+    if (input.value && input.value.trim()) doTranslate();
+  }
+
+  /* ============ 事件绑定 ============ */
+  if (tabAuto) tabAuto.addEventListener('click', function () { setMode('auto'); });
+  if (tabZhEn) tabZhEn.addEventListener('click', function () { setMode('zh-en'); });
+  if (tabEnZh) tabEnZh.addEventListener('click', function () { setMode('en-zh'); });
+  if (swapBtn) swapBtn.addEventListener('click', function () {
+    var next = activeDir() === 'zh-en' ? 'en-zh' : 'zh-en';
+    var carried = state.result && state.result.text ? state.result.text : '';
+    state.dirMode = next;
+    state.detected = next;
+    if (carried) input.value = carried;
+    state.result = null;
+    setError('');
+    updateCount();
+    syncDirectionUI();
+    showIdle();
+    input.focus();
+  });
+
+  submitBtn.addEventListener('click', function () { doTranslate(); });
+  clearBtn.addEventListener('click', function () {
+    input.value = '';
+    state.result = null;
+    setError('');
+    updateCount();
+    if (state.dirMode === 'auto') { state.detected = 'zh-en'; syncDirectionUI(); }
+    showIdle();
+    input.focus();
+  });
+  input.addEventListener('input', function () {
+    setError('');
+    updateCount();
+    if (state.dirMode === 'auto') {
+      var d = detectDir(input.value);
+      if (d !== state.detected) {
+        state.detected = d;
+        syncDirectionUI();
+        if (!state.busy) showIdle();
+      }
+    }
+  });
+  input.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      doTranslate();
+    }
+  });
+  if (modelRetry) modelRetry.addEventListener('click', function () { retryModel(); });
+
+  /* 运行环境自检：WebAssembly 缺失时明确提示；无任何本地缓存时告知每次需联网 */
+  function checkEnv() {
+    if (typeof WebAssembly === 'undefined') {
+      setError('当前浏览器不支持 WebAssembly，无法运行神经网络翻译；请升级浏览器，或返回查词页使用离线词典翻译。');
+      if (submitBtn) submitBtn.disabled = true;
+      if (input) input.disabled = true;
+      setModelMeta('当前环境缺少 WebAssembly，神经网络翻译不可用。');
+      return;
+    }
+    if (!hasCacheApi() && !hasIdb()) {
+      setModelMeta('当前环境不支持本地缓存（Cache Storage / IndexedDB 均不可用），每次使用都需联网下载模型。');
+    }
+  }
+
+  /* 初始化：同步方向相关文案、字数与结果区空态 */
+  syncDirectionUI();
+  updateCount();
+  showIdle();
+  renderModelPanel();
+  checkEnv();
+
+  /* 调试接口（自动化验收用） */
+  window.__wqNeural = {
+    version: VERSION,
+    maxChars: MAX_CHARS,
+    state: function () {
+      var dir = activeDir();
+      var ms = modelState(dir);
+      return {
+        version: VERSION,
+        env: { wasm: typeof WebAssembly !== 'undefined', cacheKind: cacheKindLabel() },
+        dirMode: state.dirMode,
+        dir: dir,
+        busy: state.busy,
+        libStatus: state.lib.status,
+        libSource: state.lib.source,
+        libLabel: state.lib.label,
+        wasmMode: state.wasm.mode,
+        wasmLabel: state.wasm.label,
+        modelStatus: ms.status,
+        modelHost: ms.host,
+        modelCached: ms.cached,
+        modelPct: ms.pct,
+        modelError: ms.error,
+        hasPipe: !!ms.pipe,
+        result: state.result ? { dir: state.result.dir, text: state.result.text, sentences: state.result.sentences, ms: state.result.ms } : null
+      };
+    },
+    setMode: setMode,
+    setText: function (t) { input.value = t; updateCount(); if (state.dirMode === 'auto') { state.detected = detectDir(t); syncDirectionUI(); } },
+    loadLib: ensureLib,
+    loadModel: function (dir) { return loadPipeline(dir || activeDir()); },
+    translate: doTranslate,
+    setGenOptions: function (o) { gen = o || {}; },
+    maxNewTokens: maxNewTokens,
+    splitSentences: splitSentences,
+    buildPlan: buildPlan,
+    assemble: assemble
+  };
+})();
+</script>
+
+<!-- 页面内嵌的 transformers.js 浏览器 ESM 发行文件（base64，构建脚本注入） -->
+<script type="text/plain" id="tfjs-inline">__TFJS_INLINE__</script>
+<!-- ORT wasm 胶水模块 ort-wasm-simd-threaded.jsep.mjs（base64，构建脚本注入） -->
+<script type="text/plain" id="ort-mjs-inline">__ORT_MJS_INLINE__</script>
+<!-- ORT wasm 二进制 ort-wasm-simd-threaded.jsep.wasm（gzip 后 base64，构建脚本注入） -->
+<script type="text/plain" id="ort-wasm-gz-inline">__ORT_WASM_GZ__</script>
+</body>
+</html>

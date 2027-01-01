@@ -136,18 +136,31 @@ const blocksHtml = detailLines.join('\n')
 
 const template = fs.readFileSync(TEMPLATE, 'utf8')
 const codec = fs.readFileSync(CODEC, 'utf8')
-for (const ph of ['__ES5_CODEC__', '__DETAIL_BLOCKS__', '__DICT_PARTS__', '__DICT_BLOCKS__', '__APP_VERSION__']) {
+const TRANSLATE_FILES = ['translate-dict.js', 'translate-engine.js', 'translate-engine-enzh.js', 'translate-ui.js']
+const translateScripts = TRANSLATE_FILES.map((f) =>
+  `<script>\n${fs.readFileSync(path.join(ROOT, 'scripts', f), 'utf8')}\n</script>`
+).join('\n')
+for (const ph of ['__ES5_CODEC__', '__DETAIL_BLOCKS__', '__DICT_PARTS__', '__DICT_BLOCKS__', '__APP_VERSION__', '__TRANSLATE_SCRIPTS__']) {
   if (!template.includes(ph)) throw new Error(`模板缺少占位符 ${ph}`)
 }
 const html = template
   .replace('__ES5_CODEC__', () => codec)
+  .replace('__TRANSLATE_SCRIPTS__', () => translateScripts)
   .replace('__DETAIL_BLOCKS__', () => String(detailBlocks))
   .replace(/__APP_VERSION__/g, () => APP_VERSION)
   .replace('__DICT_PARTS__', () => partsHtml)
   .replace('__DICT_BLOCKS__', () => blocksHtml)
+const MAX_HTML_BYTES = 100 * 1024 * 1024
+const htmlBytes = Buffer.byteLength(html, 'utf8')
+if (htmlBytes > MAX_HTML_BYTES) {
+  throw new Error(
+    `wordquery-full.html 体积 ${(htmlBytes / 1048576).toFixed(2)} MB 超过 100 MB 上限；` +
+    `请另开独立 HTML 文件拆分词典或翻译模块后再构建。`
+  )
+}
 fs.writeFileSync(OUT, html, 'utf8')
 
-const htmlBytes = Buffer.byteLength(html, 'utf8')
+
 const htmlGzipBytes = zlib.gzipSync(Buffer.from(html, 'utf8'), { level: 9 }).length
 console.log(
   `[build-full] 完成：${tuples.length} 词，` +

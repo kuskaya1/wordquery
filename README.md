@@ -12,6 +12,20 @@
 - **AI 解锁闸门**：服务端仍要求累计 10 次「我的呈现」解锁，计数由 RPC `register_present_click` 按 `event_id` 去重后原子累加，前端不显示任何次数或进度数字。解锁后不再设置产品级调用次数 / 限流，仅保留超时、token 上限与上游 spend cap 等工程兜底。
 - **AI 问答**：登录且解锁后调用 Edge Function `ai-chat`，服务端校验用户 JWT 与解锁状态，读取最近若干轮对话拼接上下文后转发大模型；对话历史以游标分页方式加载。
 
+## 单文件离线版（仓库根目录产物）
+
+除 Vue 版外，仓库根目录另有三份**可直接打开/下载的单文件页面**（无需构建，CI 直接发布到 Pages），版本号统一由 `scripts/version.mjs` 注入：
+
+| 文件 | 生成命令 | 说明 |
+| --- | --- | --- |
+| `index.html` | `node scripts/build-standalone.mjs` | 3 万高频词离线查词（零网络请求）；`#/translate` 为离线词典+句式中英互译 |
+| `wordquery-full.html` | `node scripts/build-full.mjs` | 77 万词全量版（约 34.6MB，核心索引先行、扩展字段按需分块解码） |
+| `translate.html` | `node scripts/build-translate.mjs` | 神经网络中英互译：`@huggingface/transformers@3.8.1` + `Xenova/opus-mt-{zh-en,en-zh}`（q8）；JS 与 WASM 运行库内嵌在页面里作 CDN 回退，模型首次联网下载后由浏览器 Cache Storage 缓存（约 120MB/方向） |
+
+`translate.html` 的内嵌回退资源放在 `scripts/vendor/`，来源、体积与刷新步骤见 `scripts/vendor/README.md`。
+
+> 首次使用 `translate.html` 需联网下载模型：优先 `huggingface.co`，不可用时自动切 `hf-mirror.com`；两个方向各自懒加载。除此之外 `index.html` / `wordquery-full.html` 仍保持零自动网络请求。
+
 ## 技术栈
 
 | 层 | 选型 |

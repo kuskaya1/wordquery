@@ -96,6 +96,22 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
 }
 .badge--accent { background: var(--accent-soft); color: var(--accent); }
 .badge--version { font-variant-numeric: tabular-nums; letter-spacing: .2px; }
+.app-nav {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 3px; border-radius: 999px;
+  background: var(--bg-soft); border: 1px solid var(--border);
+}
+.app-nav__link {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 38px; padding: 0 14px; border-radius: 999px;
+  color: var(--muted); font-size: 13px; font-weight: 650; text-decoration: none;
+  transition: background .15s, color .15s;
+}
+.app-nav__link:hover { color: var(--primary); }
+.app-nav__link--active {
+  background: var(--surface); color: var(--primary);
+  box-shadow: 0 1px 4px rgba(31, 41, 80, .10);
+}
 
 /* ============ Boot / loading ============ */
 .boot-status {
@@ -264,6 +280,70 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
 }
 .icon-btn:hover { background: var(--danger-soft); color: var(--danger); }
 
+/* ============ Translate ============ */
+.translate-dirbar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.translate-dirbar__tabs {
+  display: inline-flex; padding: 3px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow);
+}
+.translate-dirbar__tab {
+  border: 0; background: transparent; color: var(--muted);
+  font: inherit; font-size: 13px; font-weight: 650; cursor: pointer;
+  padding: 7px 14px; border-radius: 999px; min-height: 36px;
+  transition: background .15s, color .15s;
+}
+.translate-dirbar__tab.app-nav__link--active {
+  background: var(--primary); color: #fff;
+}
+.translate-dirbar__swap {
+  min-height: 36px; padding: 0 12px; font-size: 13px;
+}
+.translate-box { margin-bottom: 20px; }
+.translate-box__label { display: block; font-size: 13px; font-weight: 700; margin-bottom: 8px; }
+.translate-input {
+  display: block; width: 100%; min-height: 168px; padding: 16px;
+  border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); color: var(--text); font: inherit; font-size: 15px;
+  line-height: 1.7; resize: vertical; box-shadow: var(--shadow);
+}
+.translate-input:focus { outline: none; border-color: var(--primary); box-shadow: var(--ring); }
+.translate-input[aria-invalid="true"] { border-color: var(--danger); }
+.translate-toolbar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap; margin-top: 12px;
+}
+.translate-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.translate-count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.translate-count--over { color: var(--danger); font-weight: 700; }
+.translate-hint { color: var(--muted); font-size: 12px; }
+.translate-card__head {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  gap: 12px; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--border);
+}
+.translate-card__actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.translate-output {
+  margin-top: 18px; white-space: pre-wrap; overflow-wrap: anywhere;
+  word-break: break-word; font-size: 16px; line-height: 1.85;
+}
+.translate-notice {
+  margin-top: 18px; padding: 12px 14px; border-radius: var(--radius-sm);
+  background: var(--accent-soft); border: 1px solid var(--border);
+  color: var(--text); font-size: 13px; line-height: 1.6;
+}
+.translate-notice strong { display: block; color: var(--accent); margin-bottom: 4px; }
+.translate-notice span { color: var(--muted); overflow-wrap: anywhere; }
+.translate-altbar {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  margin-bottom: 16px; padding: 10px 14px;
+  border-radius: var(--radius-sm); background: var(--primary-soft);
+  border: 1px solid var(--border); font-size: 13px; line-height: 1.6;
+}
+.translate-altbar a { color: var(--primary); font-weight: 700; text-decoration: none; }
+.translate-altbar a:hover { text-decoration: underline; }
+
 /* ============ Responsive & preferences ============ */
 @media (max-width: 720px) {
   .page { padding: 28px 14px 56px; }
@@ -281,6 +361,17 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
   .history-item__time { font-size: 11px; }
   .header__actions { gap: 8px; flex-wrap: wrap; }
   .header__actions .btn { padding: 0 12px; font-size: 12px; white-space: nowrap; }
+  .translate-dirbar__tab { flex: 1; padding: 7px 8px; }
+  .translate-dirbar__tabs { flex: 1; }
+  .translate-dirbar__swap { flex: none; }
+  .translate-input { min-height: 140px; padding: 12px; }
+  .translate-toolbar { align-items: stretch; }
+  .translate-tools { width: 100%; }
+  .translate-tools .btn { flex: 1; padding: 0 10px; }
+}
+@media (max-width: 560px) {
+  .app-header__inner { flex-wrap: wrap; gap: 10px; }
+  .header__actions { width: 100%; justify-content: space-between; }
 }
 @media (prefers-color-scheme: dark) {
   .btn--primary, .brand__mark, .boot__jump { color: #11131c; }
@@ -302,17 +393,21 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
         <span class="brand__name">WordQuery</span>
       </div>
       <div class="header__actions">
+        <nav class="app-nav" aria-label="主导航">
+          <a class="app-nav__link app-nav__link--active" id="nav-search" href="#/" aria-current="page">查词</a>
+          <a class="app-nav__link" id="nav-translate" href="#/translate">翻译</a>
+        </nav>
         <a class="btn btn--text" href="index.html">
           <span class="btn__icon" aria-hidden="true">←</span>
           <span>返回查词</span>
         </a>
         <span class="badge badge--accent" id="dict-badge">全量词库 · 加载中</span>
-        <span class="badge badge--version" id="header-version" title="当前版本">v3.1.3</span>
+        <span class="badge badge--version" id="header-version" title="当前版本">v3.2.0</span>
       </div>
     </div>
   </header>
 
-  <main class="page">
+  <main class="page" id="view-search">
     <div class="page__intro">
       <p class="eyebrow">LOOK IT UP</p>
       <h1>查一个词，读懂它的全部。</h1>
@@ -390,7 +485,2824 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
       <ul class="history-list" id="history-list" hidden></ul>
     </section>
   </main>
+
+  <main class="page" id="view-translate" hidden>
+    <div class="page__intro">
+      <p class="eyebrow">OFFLINE TRANSLATION</p>
+      <h1>中英互译，离线也能用。</h1>
+      <p class="page__lead">离线词典 + 句式引擎，保留原文段落与换行；英→中优先复用内嵌词库。复杂长句无法达到在线大模型水平，未覆盖片段会保留原文并明确标注。</p>
+    </div>
+
+    <div class="translate-altbar">
+      <span>需要更自然的整句翻译？</span>
+      <a href="translate.html">试试神经网络翻译 →</a>
+    </div>
+
+    <div class="translate-dirbar">
+      <div class="translate-dirbar__tabs" role="tablist" aria-label="翻译方向">
+        <button class="translate-dirbar__tab app-nav__link--active" type="button" role="tab" id="translate-dir-zh-en" aria-selected="true">中 → 英</button>
+        <button class="translate-dirbar__tab" type="button" role="tab" id="translate-dir-en-zh" aria-selected="false">英 → 中</button>
+      </div>
+      <button class="btn btn--ghost btn--sm translate-dirbar__swap" type="button" id="translate-swap" aria-label="切换为英译中" title="互换方向与文本">⇄ 互换</button>
+    </div>
+
+    <section class="panel translate-box" aria-label="文本输入">
+      <label class="translate-box__label" for="translate-input" id="translate-label">输入中文</label>
+      <textarea id="translate-input" class="translate-input" rows="7" placeholder="例如：你好，世界！&#10;今天天气很好，我们去公园吧。" spellcheck="false" aria-describedby="translate-count translate-error"></textarea>
+      <div class="translate-toolbar">
+        <span class="translate-count" id="translate-count">0 / 2000 字</span>
+        <div class="translate-tools">
+          <span class="translate-hint">Ctrl / Cmd + Enter 翻译</span>
+          <button class="btn btn--ghost btn--sm" type="button" id="translate-clear">清空</button>
+          <button class="btn btn--primary" type="button" id="translate-submit">翻译</button>
+        </div>
+      </div>
+      <p id="translate-error" class="field-error" hidden></p>
+    </section>
+
+    <section class="result-card" id="translate-result" aria-live="polite" aria-label="译文"></section>
+  </main>
 </div>
+
+<script>
+/* 提前路由：#/translate 立即显示，不等待全量词库解码。 */
+(function () {
+  'use strict';
+  var viewSearch = document.getElementById('view-search');
+  var viewTranslate = document.getElementById('view-translate');
+  var navSearch = document.getElementById('nav-search');
+  var navTranslate = document.getElementById('nav-translate');
+
+  function routeKind() {
+    var h = window.location.hash || '';
+    if (h === '#/translate' || h === '#translate' || h === '#!/translate') return 'translate';
+    return 'search';
+  }
+  function setNav(el, on) {
+    if (!el) return;
+    if (on) { el.classList.add('app-nav__link--active'); el.setAttribute('aria-current', 'page'); }
+    else { el.classList.remove('app-nav__link--active'); el.removeAttribute('aria-current'); }
+  }
+  function applyRoute(restoreFocus) {
+    var kind = routeKind();
+    if (viewSearch) viewSearch.hidden = kind !== 'search';
+    if (viewTranslate) viewTranslate.hidden = kind !== 'translate';
+    setNav(navSearch, kind === 'search');
+    setNav(navTranslate, kind === 'translate');
+    if (restoreFocus && kind === 'translate') {
+      var ta = document.getElementById('translate-input');
+      if (ta) ta.focus();
+    }
+  }
+  window.__wqApplyRoute = applyRoute;
+  window.__wqRouteKind = routeKind;
+  window.__wqIsStaticView = function () { return routeKind() === 'translate'; };
+  window.addEventListener('hashchange', function () { applyRoute(true); });
+  applyRoute(false);
+})();
+</script>
+
+<script>
+/*!
+ * translate-dict.js —— WordQuery 离线中译英词典数据（纯 ES5，零网络请求）
+ *
+ * 数据结构（可独立替换或扩充，不影响引擎与 UI）：
+ *   MAX_CHARS    : 输入上限（字）
+ *   PHRASES      : 固定短语 / 高频句式（匹配优先级最高）
+ *   PROPER       : 专有名词（国家、城市、机构、品牌、节日、技术名词、人名）
+ *   IDIOMS       : 成语与固定表达
+ *   WORDS        : 常用词与语素；值为字符串或对象 {en, past, ing, plural, article}
+ *   CLASSIFIERS  : 量词；空串表示英文中通常省略，其余为量词短语
+ *   PUNCT        : 中文标点 → 英文标点
+ *   POSSESSIVE   : 人称代词 → 形容词性物主代词
+ *   WH           : 疑问词（用于疑问句语序调整）
+ *   MODALS       : 情态 / 助动词（用于疑问句与否定句）
+ *
+ * 词库覆盖有限：未收录片段由引擎原样保留并标注，绝不臆造译文。
+ */
+(function () {
+  'use strict';
+
+  window.__WQ_TRANSLATE_DICT__ = {
+    MAX_CHARS: 2000,
+
+    PHRASES: {
+      /* 问候 · 礼貌 · 应答 */
+      '早上好': 'Good morning', '上午好': 'Good morning', '中午好': 'Good afternoon',
+      '下午好': 'Good afternoon', '晚上好': 'Good evening', '晚安': 'Good night',
+      '你好吗': 'How are you', '您好': 'Hello', '你好': 'Hello', '再见': 'Goodbye',
+      '拜拜': 'Bye', '非常感谢': 'Thank you very much', '谢谢': 'Thank you', '谢谢你的帮助': 'Thank you for your help', '谢谢你的': 'Thank you for your', '感谢你的': 'Thank you for your',
+      '多谢': 'Thanks',  '不用谢': 'You are welcome',
+      '对不起': 'Sorry', '很抱歉': 'I am very sorry', '抱歉': 'Sorry',
+      '不好意思': 'Excuse me', '没关系': 'It does not matter', '请问': 'Excuse me',
+      '打扰一下': 'Excuse me', '请稍等': 'Please wait a moment', '请勿': 'Please do not', '请坐': 'Please sit', '等一下': 'Wait a moment',
+      '等一会儿': 'Wait a moment', '欢迎光临': 'Welcome', '欢迎': 'Welcome',
+      '祝你好运': 'Good luck', '生日快乐': 'Happy birthday', '新年快乐': 'Happy New Year',
+      '节日快乐': 'Happy holidays', '恭喜': 'Congratulations', '辛苦了': 'Thank you for your hard work',
+      '加油': 'Keep going', '我明白了': 'I see', '我不知道': 'I do not know',
+      '我不明白': 'I do not understand', '我不同意': 'I disagree', '我同意': 'I agree',
+      '当然可以': 'Of course', '没问题': 'No problem', '不客气': 'You are welcome',
+      '帮帮我': 'Help me', '帮个忙': 'Do me a favor', '让我来': 'Let me do it',
+
+      /* 介绍 · 身份 */
+      '我的名字是': 'My name is', '我叫': 'My name is', '我来自': 'I am from',
+      '你来自': 'You are from', '我住在': 'I live in', '你住在': 'You live in',
+      '你叫什么名字': 'What is your name', '他叫什么名字': 'What is his name',
+      '她叫什么名字': 'What is her name', '你是谁': 'Who are you', '他是谁': 'Who is he',
+      '这是谁': 'Who is this', '你是哪里人': 'Where are you from',
+      '你来自哪里': 'Where are you from', '你住在哪里': 'Where do you live',
+      '你在哪里': 'Where are you', '你在做什么': 'What are you doing',
+      '你要去哪里': 'Where are you going', '你喜欢什么': 'What do you like',
+      '你想要什么': 'What do you want', '这是什么意思': 'What does this mean',
+      '现在几点': 'What time is it', '今天几号': 'What date is it today',
+      '今天星期几': 'What day is it today', '多少钱': 'How much', '几岁': 'How old',
+      '多大': 'How old', '多久': 'How long', '多远': 'How far', '怎么走': 'How do I get there',
+      '怎么办': 'What should we do', '有没有': 'Do you have', '是不是': 'Is it',
+      '可以吗': 'Is that okay', '行吗': 'Is that okay', '好吗': 'Is it okay',
+      '明白吗': 'Do you understand', '听懂了吗': 'Did you understand',
+      '我们走吧': 'Let us go', '我们开始吧': 'Let us start', '让我们一起': 'Let us',
+      '让我们': 'Let us', '让我': 'Let me', '我们一起': 'Let us',
+
+      /* 高频句式与固定搭配 */
+       '喜欢在': 'like to', '喜欢读书': 'like reading', '喜欢编程': 'like programming', '中国生活': 'live in China', '去公园': 'go to the park', '说英语': 'speak English', '你呢': 'what about you', '我不喜欢': 'I do not like', '我想要': 'I want',
+      '我需要': 'I need', '我希望': 'I hope', '我认为': 'I think', '我觉得': 'I think',
+      '我想': 'I think', '我会': 'I can', '我能': 'I can', '我应该': 'I should',
+      '我必须': 'I must', '我有': 'I have', 
+      
+      
+      '不是': 'is not', '有很多': 'there are many', '有一个': 'there is a',
+      '越来越': 'more and more', '越来越好': 'better and better',
+      '越来越重要': 'more and more important', 
+      '另一方面': 'on the other hand', '不仅': 'not only', '也就是说': 'in other words',
+      '事实上': 'in fact', '实际上': 'actually', '尤其是': 'especially',
+      '除此之外': 'besides that', '总之': 'in short', '换句话说': 'in other words',
+      '一方面': 'on one hand', '不管怎样': 'in any case', '无论如何': 'in any case',
+      '仅供参考': 'for reference only', '如图所示': 'as shown in the figure',
+      '由此可见': 'thus it can be seen', 
+      '日复一日': 'day after day', '年复一年': 'year after year',
+      '第一时间': 'as soon as possible', '一目了然': 'clear at a glance',
+      '服务水平': 'service quality', '生活质量': 'quality of life',
+      '发展水平': 'level of development', '的重要性': 'the importance of',
+      '的主要原因': 'the main reason for', '的条件下': 'under the condition of',
+      '的过程中': 'in the process of', '的基础上': 'on the basis of',
+      '与此同时': 'at the same time', '相对于': 'compared with',
+      '取决于': 'depends on', '有助于': 'helps to', '有利于': 'is beneficial to',
+      '致力于': 'is committed to', '习惯于': 'is used to', '感兴趣': 'interested',
+      '感兴趣的是': 'what interests', '充满信心': 'full of confidence',
+      '发挥作用': 'play a role', '造成影响': 'have an impact',
+      '引起关注': 'attract attention', '达成一致': 'reach an agreement',
+      '无法避免': 'cannot be avoided', '不可或缺': 'indispensable',
+      '显而易见': 'obvious', '众所周知': 'as is well known',
+      '例如': 'for example', '比如': 'for example', '因此': 'therefore',
+      '所以': 'so', '但是': 'but', '不过': 'however', '虽然': 'although',
+      '如果': 'if', '假如': 'if', '因为': 'because', '而且': 'and',
+      '并且': 'and', '或者': 'or', '然后': 'then', '接着': 'then',
+      '最后': 'finally', '首先': 'first', '其次': 'second', '另外': 'also',
+      '此外': 'in addition', '同时': 'at the same time', '还是': 'or',
+      '只要': 'as long as', '只有': 'only if', '除非': 'unless',
+      '无论': 'no matter', '不管': 'no matter', '即使': 'even if',
+      '尽管': 'although', '然而': 'however', '于是': 'so', '可见': 'clearly',
+
+      /* 时间 · 频率 · 程度 */
+      '今天': 'today', '明天': 'tomorrow', '昨天': 'yesterday',
+      '后天': 'the day after tomorrow', '前天': 'the day before yesterday',
+      '今年': 'this year', '明年': 'next year', '去年': 'last year',
+      '本月': 'this month', '上月': 'last month', '下月': 'next month',
+      '本周': 'this week', '上周': 'last week', '下周': 'next week',
+      '周末': 'weekend', '现在': 'now', '刚才': 'just now', '以前': 'before',
+      '以后': 'in the future', '未来': 'the future', '过去': 'the past',
+      '上午': 'morning', '中午': 'noon', '下午': 'afternoon', '晚上': 'evening',
+      '半夜': 'midnight', '凌晨': 'early morning', '每天': 'every day',
+      '每周': 'every week', '每月': 'every month', '每年': 'every year',
+      '有时候': 'sometimes', '偶尔': 'occasionally', '经常': 'often',
+      '总是': 'always', '从来': 'never', '从不': 'never', '已经': 'already',
+      '正在': 'is', '即将': 'soon', '立刻': 'immediately', '马上': 'right away',
+      '一直': 'always', '仍然': 'still', '再': 'again', '又': 'again',
+      '更': 'more', '最': 'most', '很': 'very', '非常': 'very',
+       '太': 'so', '比较': 'quite', '有点': 'a little',
+      '一点': 'a little', '稍微': 'slightly', '完全': 'completely',
+       '差不多': 'almost', '一起': 'together',
+      '单独': 'alone', '互相': 'each other', '亲自': 'in person',
+      '陆续': 'one after another', '不断': 'continuously', '重新': 'again',
+      '暂时': 'temporarily', '永久': 'permanently', '共同': 'jointly',
+      '特别': 'especially', '尤其': 'especially', '十分': 'very',
+      '极其': 'extremely', '格外': 'especially', '相当': 'quite',
+      '大概': 'probably', '也许': 'maybe', '可能': 'maybe', '一定': 'certainly',
+      '肯定': 'certainly', '绝对': 'absolutely', '确实': 'indeed',
+      '显然': 'obviously', '当然': 'of course', '居然': 'surprisingly',
+      '竟然': 'surprisingly', '果然': 'as expected', '究竟': 'exactly',
+      '简直': 'simply', '几乎': 'almost', '差点': 'almost'
+    },
+
+    PROPER: {
+      /* 国家与地区 */
+      '中国': 'China', '美国': 'the United States', '英国': 'the United Kingdom',
+      '法国': 'France', '德国': 'Germany', '日本': 'Japan', '韩国': 'South Korea',
+      '朝鲜': 'North Korea', '印度': 'India', '俄罗斯': 'Russia', '加拿大': 'Canada',
+      '澳大利亚': 'Australia', '巴西': 'Brazil', '意大利': 'Italy', '西班牙': 'Spain',
+      '泰国': 'Thailand', '越南': 'Vietnam', '新加坡': 'Singapore',
+      '马来西亚': 'Malaysia', '印度尼西亚': 'Indonesia', '墨西哥': 'Mexico',
+      '新西兰': 'New Zealand', '瑞士': 'Switzerland', '瑞典': 'Sweden',
+      '荷兰': 'the Netherlands', '比利时': 'Belgium', '爱尔兰': 'Ireland',
+      '土耳其': 'Turkey', '埃及': 'Egypt', '南非': 'South Africa',
+      '阿根廷': 'Argentina', '以色列': 'Israel', '沙特阿拉伯': 'Saudi Arabia',
+      '阿联酋': 'the United Arab Emirates', '蒙古': 'Mongolia',
+      '巴基斯坦': 'Pakistan', '菲律宾': 'the Philippines', '挪威': 'Norway',
+      '丹麦': 'Denmark', '芬兰': 'Finland', '波兰': 'Poland', '乌克兰': 'Ukraine',
+      '希腊': 'Greece', '葡萄牙': 'Portugal', '奥地利': 'Austria',
+      '捷克': 'the Czech Republic', '匈牙利': 'Hungary', '罗马尼亚': 'Romania',
+      '智利': 'Chile', '哥伦比亚': 'Colombia', '秘鲁': 'Peru',
+      '尼日利亚': 'Nigeria', '肯尼亚': 'Kenya', '台湾': 'Taiwan',
+      '香港': 'Hong Kong', '澳门': 'Macao', '西藏': 'Tibet', '新疆': 'Xinjiang',
+      '内蒙古': 'Inner Mongolia', '广东': 'Guangdong', '浙江': 'Zhejiang',
+      '江苏': 'Jiangsu', '山东': 'Shandong', '四川': 'Sichuan', '湖北': 'Hubei',
+      '陕西': 'Shaanxi', '湖南': 'Hunan', '河南': 'Henan', '河北': 'Hebei',
+      '福建': 'Fujian', '安徽': 'Anhui', '江西': 'Jiangxi', '辽宁': 'Liaoning',
+      '吉林': 'Jilin', '黑龙江': 'Heilongjiang', '云南': 'Yunnan', '贵州': 'Guizhou',
+      '广西': 'Guangxi', '甘肃': 'Gansu', '青海': 'Qinghai', '海南': 'Hainan',
+      '亚洲': 'Asia', '欧洲': 'Europe', '非洲': 'Africa', '北美洲': 'North America',
+      '南美洲': 'South America', '大洋洲': 'Oceania', '南极洲': 'Antarctica',
+      '太平洋': 'the Pacific Ocean', '大西洋': 'the Atlantic Ocean',
+      '印度洋': 'the Indian Ocean', '长江': 'the Yangtze River',
+      '黄河': 'the Yellow River', '珠穆朗玛峰': 'Mount Everest',
+      '长城': 'the Great Wall', '故宫': 'the Forbidden City',
+      '天安门': 'Tiananmen Square', '西湖': 'West Lake', '泰山': 'Mount Tai',
+
+      /* 城市 */
+      '北京': 'Beijing', '上海': 'Shanghai', '广州': 'Guangzhou',
+      '深圳': 'Shenzhen', '杭州': 'Hangzhou', '南京': 'Nanjing', '成都': 'Chengdu',
+      '武汉': 'Wuhan', '西安': "Xi'an", '重庆': 'Chongqing', '天津': 'Tianjin',
+      '苏州': 'Suzhou', '青岛': 'Qingdao', '厦门': 'Xiamen', '长沙': 'Changsha',
+      '郑州': 'Zhengzhou', '济南': 'Jinan', '合肥': 'Hefei', '福州': 'Fuzhou',
+      '昆明': 'Kunming', '贵阳': 'Guiyang', '南宁': 'Nanning', '海口': 'Haikou',
+      '兰州': 'Lanzhou', '拉萨': 'Lhasa', '乌鲁木齐': 'Urumqi', '台北': 'Taipei',
+      '东京': 'Tokyo', '大阪': 'Osaka', '京都': 'Kyoto', '首尔': 'Seoul',
+      '釜山': 'Busan', '纽约': 'New York', '洛杉矶': 'Los Angeles',
+      '旧金山': 'San Francisco', '华盛顿': 'Washington', '芝加哥': 'Chicago',
+      '波士顿': 'Boston', '西雅图': 'Seattle', '伦敦': 'London', '巴黎': 'Paris',
+      '柏林': 'Berlin', '慕尼黑': 'Munich', '罗马': 'Rome', '米兰': 'Milan',
+      '马德里': 'Madrid', '巴塞罗那': 'Barcelona', '悉尼': 'Sydney',
+      '墨尔本': 'Melbourne', '多伦多': 'Toronto', '温哥华': 'Vancouver',
+      '莫斯科': 'Moscow', '圣彼得堡': 'Saint Petersburg', '曼谷': 'Bangkok',
+      '迪拜': 'Dubai', '孟买': 'Mumbai', '新德里': 'New Delhi', '开罗': 'Cairo',
+      '约翰内斯堡': 'Johannesburg', '里约热内卢': 'Rio de Janeiro',
+      '圣保罗': 'Sao Paulo', '布宜诺斯艾利斯': 'Buenos Aires',
+      '阿姆斯特丹': 'Amsterdam', '布鲁塞尔': 'Brussels', '苏黎世': 'Zurich',
+      '维也纳': 'Vienna', '布拉格': 'Prague', '斯德哥尔摩': 'Stockholm',
+      '赫尔辛基': 'Helsinki', '奥克兰': 'Auckland',
+
+      /* 机构 · 组织 · 品牌 */
+      '联合国': 'the United Nations', '世界卫生组织': 'the World Health Organization',
+      '世界贸易组织': 'the World Trade Organization', '欧盟': 'the European Union',
+      '北京大学': 'Peking University', '清华大学': 'Tsinghua University',
+      '复旦大学': 'Fudan University', '浙江大学': 'Zhejiang University',
+      '上海交通大学': 'Shanghai Jiao Tong University',
+      '中国科学院': 'the Chinese Academy of Sciences',
+      '中国人民银行': "the People's Bank of China", '中国政府': 'the Chinese government',
+      '美国政府': 'the United States government', '微软': 'Microsoft',
+      '苹果公司': 'Apple', '谷歌': 'Google', '亚马逊': 'Amazon',
+      '特斯拉': 'Tesla', '华为': 'Huawei', '阿里巴巴': 'Alibaba',
+      '腾讯': 'Tencent', '字节跳动': 'ByteDance', '百度': 'Baidu',
+      '小米': 'Xiaomi', '联想': 'Lenovo', '比亚迪': 'BYD', '麦当劳': "McDonald's",
+      '肯德基': 'KFC', '星巴克': 'Starbucks', '可口可乐': 'Coca-Cola',
+      '耐克': 'Nike', '阿迪达斯': 'Adidas', '三星': 'Samsung', '索尼': 'Sony',
+      '丰田': 'Toyota', '本田': 'Honda', '大众汽车': 'Volkswagen',
+      '宝马': 'BMW', '奔驰': 'Mercedes-Benz', '奥迪': 'Audi',
+      '英特尔': 'Intel', '英伟达': 'NVIDIA', '甲骨文': 'Oracle',
+      '脸书': 'Facebook', '推特': 'Twitter', '优步': 'Uber',
+      '爱彼迎': 'Airbnb', '网飞': 'Netflix', '维基百科': 'Wikipedia',
+      '微信': 'WeChat', '支付宝': 'Alipay', '抖音': 'Douyin',
+      '淘宝': 'Taobao', '京东': 'JD.com', '微博': 'Weibo',
+      '工具通': 'Gongjutong', '成绩查询': 'Score Query',
+
+      /* 节日 */
+      '春节': 'the Spring Festival', '中秋节': 'the Mid-Autumn Festival',
+      '端午节': 'the Dragon Boat Festival', '清明节': 'the Qingming Festival',
+      '元宵节': 'the Lantern Festival', '国庆节': 'National Day',
+      '劳动节': 'Labor Day', '儿童节': "Children's Day",
+      '教师节': "Teachers' Day", '情人节': "Valentine's Day",
+      '圣诞节': 'Christmas', '感恩节': 'Thanksgiving', '万圣节': 'Halloween',
+      '复活节': 'Easter', '元旦': "New Year's Day", '除夕': "Chinese New Year's Eve",
+      '七夕': 'the Qixi Festival', '重阳节': 'the Double Ninth Festival',
+
+      /* 技术 · 概念 · 专有术语 */
+      '人工智能': 'artificial intelligence', '机器学习': 'machine learning',
+      '深度学习': 'deep learning', '大数据': 'big data', '云计算': 'cloud computing',
+      '区块链': 'blockchain', '物联网': 'the Internet of Things',
+      '元宇宙': 'the metaverse', '虚拟现实': 'virtual reality',
+      '增强现实': 'augmented reality', '半导体': 'semiconductor',
+      '搜索引擎': 'search engine', '操作系统': 'operating system',
+      '编程语言': 'programming language', '源代码': 'source code',
+      '开源': 'open source', '二维码': 'QR code',
+      '新能源汽车': 'new energy vehicle', '电动汽车': 'electric vehicle',
+      '碳排放': 'carbon emissions', '碳中和': 'carbon neutrality',
+      '可持续发展': 'sustainable development', '生物多样性': 'biodiversity',
+      '气候变化': 'climate change', '全球经济': 'the global economy',
+      '供应链': 'supply chain', '通货膨胀': 'inflation',
+      '改革开放': 'reform and opening up', '一带一路': 'the Belt and Road Initiative',
+      '中国特色社会主义': 'socialism with Chinese characteristics',
+      '中西医结合': 'the integration of Chinese and Western medicine',
+      '在线教育': 'online education', '远程办公': 'remote work',
+      '低碳生活': 'low-carbon living', '核酸检测': 'nucleic acid test',
+      'WordQuery': 'WordQuery', 'JavaScript': 'JavaScript', 'Python': 'Python',
+      'HTML': 'HTML', 'CSS': 'CSS', 'ES5': 'ES5', 'Wi-Fi': 'Wi-Fi', '5G': '5G',
+      'GDP': 'GDP', 'IBM': 'IBM', 'QQ': 'QQ',
+
+      /* 常见人名与姓氏音译（仅收录不易与普通词冲突者） */
+      '张三': 'Zhang San', '李四': 'Li Si', '王五': 'Wang Wu', '赵六': 'Zhao Liu',
+      '小明': 'Xiao Ming', '小红': 'Xiao Hong', '小华': 'Xiao Hua',
+      '老王': 'Lao Wang', '毛泽东': 'Mao Zedong', '邓小平': 'Deng Xiaoping',
+      '孔子': 'Confucius', '孟子': 'Mencius', '鲁迅': 'Lu Xun', '李白': 'Li Bai',
+      '杜甫': 'Du Fu', '苏轼': 'Su Shi', '孙中山': 'Sun Yat-sen',
+      '乔布斯': 'Steve Jobs', '比尔盖茨': 'Bill Gates', '马斯克': 'Elon Musk',
+      '爱因斯坦': 'Albert Einstein', '牛顿': 'Isaac Newton', '达尔文': 'Charles Darwin',
+      '贝多芬': 'Ludwig van Beethoven', '莫扎特': 'Mozart', '莎士比亚': 'Shakespeare',
+      '居里夫人': 'Marie Curie', '特朗普': 'Donald Trump', '拜登': 'Joe Biden',
+      '普京': 'Vladimir Putin', '奥巴马': 'Barack Obama',
+      '赵': 'Zhao', '钱': 'Qian', '孙': 'Sun', '周': 'Zhou', '吴': 'Wu',
+      '郑': 'Zheng', '冯': 'Feng', '陈': 'Chen', '蒋': 'Jiang', '沈': 'Shen',
+      '韩': 'Han', '杨': 'Yang', '朱': 'Zhu', '秦': 'Qin', '许': 'Xu',
+      '何': 'He', '吕': 'Lyu', '施': 'Shi', '孔': 'Kong', '曹': 'Cao',
+      '严': 'Yan', '金': 'Jin', '魏': 'Wei', '陶': 'Tao', '姜': 'Jiang',
+      '戚': 'Qi', '谢': 'Xie', '邹': 'Zou', '苏': 'Su', '潘': 'Pan',
+      '葛': 'Ge', '彭': 'Peng', '鲁': 'Lu', '韦': 'Wei', '苗': 'Miao',
+      '俞': 'Yu', '袁': 'Yuan', '柳': 'Liu', '鲍': 'Bao', '唐': 'Tang',
+      '薛': 'Xue', '雷': 'Lei', '汤': 'Tang', '殷': 'Yin', '毕': 'Bi',
+      '安': 'An', '常': 'Chang', '傅': 'Fu', '齐': 'Qi', '康': 'Kang',
+      '顾': 'Gu', '郝': 'Hao', '龚': 'Gong', '程': 'Cheng', '邢': 'Xing',
+      '裴': 'Pei', '荣': 'Rong', '翁': 'Weng', '甄': 'Zhen', '封': 'Feng',
+      '储': 'Chu', '靳': 'Jin', '段': 'Duan', '富': 'Fu', '焦': 'Jiao',
+      '牧': 'Mu', '班': 'Ban', '秋': 'Qiu', '仲': 'Zhong', '宁': 'Ning',
+      '栾': 'Luan', '甘': 'Gan', '厉': 'Li', '祖': 'Zu', '景': 'Jing',
+      '詹': 'Zhan',  '胥': 'Xu', '苍': 'Cang', '闻': 'Wen',
+      '翟': 'Zhai', '赖': 'Lai', '卓': 'Zhuo', '蔺': 'Lin', '屠': 'Tu',
+      '蒙': 'Meng', '池': 'Chi', '乔': 'Qiao', '姬': 'Ji', '申': 'Shen',
+      '冉': 'Ran', '郦': 'Li', '桑': 'Sang', '桂': 'Gui', '牛': 'Niu',
+      '寿': 'Shou',  '尚': 'Shang', '温': 'Wen', '晏': 'Yan',
+      '柴': 'Chai', '瞿': 'Qu',  '慕': 'Mu', '连': 'Lian',
+      '茹': 'Ru', '艾': 'Ai', '鱼': 'Yu', '古': 'Gu', '易': 'Yi',
+      '戈': 'Ge', '廖': 'Liao', '庾': 'Yu', '居': 'Ju', '衡': 'Heng',
+      '步': 'Bu', '耿': 'Geng',  '弘': 'Hong', '匡': 'Kuang',
+      '寇': 'Kou', '广': 'Guang', '禄': 'Lu', '东': 'Dong', '欧': 'Ou',
+      '沃': 'Wo', '利': 'Li', '越': 'Yue', '隆': 'Long', '师': 'Shi',
+      '巩': 'Gong', '聂': 'Nie', '晁': 'Chao', '敖': 'Ao', '融': 'Rong',
+      '冷': 'Leng', '辛': 'Xin', '阚': 'Kan', '简': 'Jian', '饶': 'Rao',
+      '空': 'Kong', '沙': 'Sha', '养': 'Yang', '鞠': 'Ju', '须': 'Xu',
+      '丰': 'Feng', '巢': 'Chao', '关': 'Guan', '蒯': 'Kuai', '相': 'Xiang',
+      '查': 'Zha', '荆': 'Jing',  '游': 'You', '竺': 'Zhu',
+      '权': 'Quan', '盖': 'Gai', '益': 'Yi', '桓': 'Huan', '公': 'Gong',
+      '晋': 'Jin', '楚': 'Chu', '闫': 'Yan',  '汝': 'Ru',
+       '涂': 'Tu', '钦': 'Qin', '归': 'Gui', '海': 'Hai',
+      '岳': 'Yue', '帅': 'Shuai', '亢': 'Kang', '况': 'Kuang', '琴': 'Qin',
+      '梁': 'Liang', '宋': 'Song', '杜': 'Du', '江': 'Jiang', '林': 'Lin',
+      '钟': 'Zhong', '徐': 'Xu', '邱': 'Qiu', '高': 'Gao', '夏': 'Xia',
+      '蔡': 'Cai', '田': 'Tian', '胡': 'Hu', '万': 'Wan', '卢': 'Lu',
+      '莫': 'Mo', '房': 'Fang', '解': 'Xie', '应': 'Ying', '宗': 'Zong',
+      '丁': 'Ding', '邓': 'Deng', '洪': 'Hong', '包': 'Bao', '左': 'Zuo',
+      '石': 'Shi', '崔': 'Cui', '吉': 'Ji', '钮': 'Niu', '嵇': 'Ji',
+      '陆': 'Lu', '荀': 'Xun', '羊': 'Yang', '惠': 'Hui', '曲': 'Qu',
+      '芮': 'Rui', '羿': 'Yi', '松': 'Song', '井': 'Jing', '巫': 'Wu',
+      '乌': 'Wu', '巴': 'Ba', '弓': 'Gong', '山': 'Shan', '谷': 'Gu',
+      '车': 'Che', '侯': 'Hou', '全': 'Quan', '仰': 'Yang', '伊': 'Yi',
+      '宫': 'Gong', '仇': 'Qiu', '暴': 'Bao',  '戎': 'Rong',
+      '武': 'Wu', '符': 'Fu', '束': 'Shu', '叶': 'Ye', '幸': 'Xing',
+      '司': 'Si', '韶': 'Shao', '郜': 'Gao', '黎': 'Li', '蓟': 'Ji',
+      '薄': 'Bo', '印': 'Yin', '宿': 'Su', '怀': 'Huai', '蒲': 'Pu',
+      '邰': 'Tai', '从': 'Cong', '鄂': 'E', '索': 'Suo', '咸': 'Xian',
+      '籍': 'Ji', '阴': 'Yin', '能': 'Neng', '双': 'Shuang', '莘': 'Shen',
+      '党': 'Dang', '贡': 'Gong', '劳': 'Lao', '边': 'Bian', '扈': 'Hu',
+      '燕': 'Yan', '冀': 'Ji', '浦': 'Pu', '农': 'Nong', '别': 'Bie',
+      '庄': 'Zhuang', '阎': 'Yan', '充': 'Chong', '习': 'Xi', '宦': 'Huan',
+      '向': 'Xiang', '慎': 'Shen', '终': 'Zhong', '暨': 'Ji', '都': 'Du',
+      '满': 'Man', '国': 'Guo', '阙': 'Que', '殳': 'Shu', '夔': 'Kui',
+      '厍': 'She', '訾': 'Zi', '那': 'Na', '毋': 'Wu', 
+      '后': 'Hou', '红': 'Hong', '逯': 'Lu', '法': 'Fa', '鄢': 'Yan',
+      '缑': 'Gou', '郇': 'Xun', '钭': 'Tou', '乜': 'Nie'
+    },
+
+    IDIOMS: {
+      '一帆风顺': 'smooth sailing', '一举两得': 'kill two birds with one stone',
+      '一目了然': 'clear at a glance', '一鸣惊人': 'amaze everyone',
+      '一丝不苟': 'meticulous', '一成不变': 'unchanged', '一心一意': 'wholeheartedly',
+      '一往无前': 'forge ahead', '一视同仁': 'treat everyone equally',
+      '一筹莫展': 'at a loss', '三心二意': 'half-hearted', '四面八方': 'in all directions',
+      '五光十色': 'colorful', '五湖四海': 'all over the world',
+      '七上八下': 'an unsettled mind', '九牛一毛': 'a drop in the ocean',
+      '十全十美': 'perfect', '百发百中': 'never miss', '百折不挠': 'indomitable',
+      '千方百计': 'by every possible means', '千军万马': 'a vast army',
+      '千辛万苦': 'untold hardships', '万众一心': 'united as one',
+      '万象更新': 'everything takes on a new look', '与众不同': 'out of the ordinary',
+      '与日俱增': 'grow with each passing day', '安居乐业': 'live and work in peace',
+      '水到渠成': 'things will fall into place', '井井有条': 'orderly',
+      '有条不紊': 'systematic', '循序渐进': 'step by step', '持之以恒': 'persevere',
+      '锲而不舍': 'persistent', '实事求是': 'seek truth from facts',
+      '认真负责': 'responsible', '小心翼翼': 'carefully', '兴高采烈': 'in high spirits',
+      '喜出望外': 'overjoyed', '心花怒放': 'elated', '垂头丧气': 'dejected',
+      '迫不及待': 'cannot wait', '恍然大悟': 'suddenly realize',
+      '茅塞顿开': 'suddenly enlightened', '学以致用': 'apply what one has learned',
+      '温故知新': 'gain new insights from reviewing the old',
+      '举一反三': 'infer the rest from one example', '因地制宜': 'adapt to local conditions',
+      '因材施教': 'teach according to aptitude', '事半功倍': 'twice the result with half the effort',
+      '事倍功半': 'half the result with twice the effort', '画蛇添足': 'gild the lily',
+      '守株待兔': 'wait for a windfall', '亡羊补牢': 'better late than never',
+      '刻舟求剑': 'stick to old methods', '掩耳盗铃': 'bury ones head in the sand',
+      '自相矛盾': 'self-contradictory', '滥竽充数': 'pass oneself off as competent',
+      '叶公好龙': 'love something in name only', '杯弓蛇影': 'be jittery',
+      '对牛弹琴': 'cast pearls before swine', '狐假虎威': 'borrow someone elses power',
+      '井底之蛙': 'a narrow-minded person', '望梅止渴': 'console oneself with false hopes',
+      '愚公移山': 'perseverance moves mountains', '精卫填海': 'unyielding determination',
+      '胸有成竹': 'have a plan in mind', '后来居上': 'latecomers surpass the old-timers',
+      '青出于蓝': 'the pupil surpasses the master', '众所周知': 'as is well known',
+       '不可或缺': 'indispensable', '显而易见': 'obvious',
+      '龙的传人': 'descendants of the dragon', '百闻不如一见': 'seeing once is better than hearing a hundred times'
+    },
+
+    WORDS: {
+      /* 代词 · 指示 · 疑问 */
+      '我': 'I', '你': 'you', '您': 'you', '他': 'he', '她': 'she', '它': 'it',
+      '我们': 'we', '你们': 'you', '他们': 'they', '她们': 'they', '它们': 'they',
+      '自己': 'oneself', '大家': 'everyone', '别人': 'others', '谁': 'who',
+      '什么': 'what', '哪': 'which', '哪个': 'which', '哪些': 'which',
+      '哪里': 'where', '哪儿': 'where', '为什么': 'why', '怎么': 'how',
+      '怎样': 'how', '怎么样': 'how', '多少': 'how many', 
+      '这': 'this', '那': 'that', '这些': 'these', '那些': 'those',
+      '这里': 'here', '那里': 'there', '这儿': 'here', '那儿': 'there',
+      '这样': 'like this', '那样': 'like that', '每个': 'every', '各': 'each',
+      '所有': 'all', '全部': 'all', '一切': 'everything', '任何': 'any',
+      '有些': 'some',  '某个': 'some', '另一个': 'another',
+      '两者': 'both', '双方': 'both sides', '彼此': 'each other',
+
+      /* 系动词 · 助动词 · 否定 */
+      '是': 'is',  '有': 'have', '不': 'not', '没': 'not',
+      '没有': 'no', '别': 'do not', '无': 'no', '非': 'not', '未': 'not yet',
+       '会': 'can', '可以': 'can', '能够': 'can', '应该': 'should',
+      '应当': 'should', '必须': 'must',  '要': 'want to',
+        '愿意': 'be willing to', '敢': 'dare to',
+      '需要': 'need', '须': 'must', '可': 'can', '能': 'can',
+
+      /* 介词 · 连词 */
+      '和': 'and', '与': 'and', '跟': 'and', '及': 'and', '以及': 'and',
+      '并': 'and', '或': 'or', '但是': 'but', '却': 'but', '而': 'and',
+      '因': 'because', '为': 'for', '由于': 'due to', 
+      '被': 'by',  '向': 'to', '往': 'toward', '从': 'from',
+      '到': 'to', '在': 'in', '于': 'in',  '对于': 'regarding',
+      '关于': 'about',  '除了': 'except', '按': 'according to',
+      '按照': 'according to', '根据': 'according to', '通过': 'through',
+      '经过': 'through', '为了': 'for', '随着': 'with', '沿着': 'along',
+      '围绕': 'around', '位于': 'located in', 
+
+      /* 结构助词 · 语气词 */
+      '的': 'of', '地': '', '得': '', '着': '', '了': '', '过': '',
+      '吗': '', '呢': '', '吧': '', '啊': '', '呀': '', '哦': '', '嗯': '',
+      '嘛': '', '啦': '', '呗': '', '哟': '', '哎': '', '唉': '', '喂': '',
+
+      /* 常用动词（含屈折形式，供时态与进行时组装） */
+      '做': { en: 'do', past: 'did', ing: 'doing' },
+      '干': { en: 'do', past: 'did', ing: 'doing' },
+      '吃': { en: 'eat', past: 'ate', ing: 'eating' },
+      '喝': { en: 'drink', past: 'drank', ing: 'drinking' },
+      '看': { en: 'see', past: 'saw', ing: 'seeing' },
+      '读': { en: 'read', past: 'read', ing: 'reading' },
+      '写': { en: 'write', past: 'wrote', ing: 'writing' },
+      '听': { en: 'listen', past: 'listened', ing: 'listening' },
+      '说': { en: 'say', past: 'said', ing: 'saying' },
+      '讲': { en: 'speak', past: 'spoke', ing: 'speaking' },
+      '问': { en: 'ask', past: 'asked', ing: 'asking' },
+      '答': { en: 'answer', past: 'answered', ing: 'answering' },
+      '学': { en: 'learn', past: 'learned', ing: 'learning' },
+      '教': { en: 'teach', past: 'taught', ing: 'teaching' },
+      
+      '上班': { en: 'work', past: 'worked', ing: 'working' },
+      '休息': { en: 'rest', past: 'rested', ing: 'resting' },
+      '睡': { en: 'sleep', past: 'slept', ing: 'sleeping' },
+      '起床': { en: 'get up', past: 'got up', ing: 'getting up' },
+      '走': { en: 'walk', past: 'walked', ing: 'walking' },
+      '编程': { en: 'programming', past: 'programmed', ing: 'programming' }, '读书': { en: 'reading', past: 'read', ing: 'reading' }, '迟到': { en: 'be late', past: 'was late', ing: 'being late' }, '请': 'please', '喧哗': 'make noise', '跑': { en: 'run', past: 'ran', ing: 'running' },
+      '去': { en: 'go', past: 'went', ing: 'going' },
+      '来': { en: 'come', past: 'came', ing: 'coming' },
+      '回': { en: 'return', past: 'returned', ing: 'returning' },
+      '坐': { en: 'sit', past: 'sat', ing: 'sitting' },
+      '站': { en: 'stand', past: 'stood', ing: 'standing' },
+      '开': { en: 'open', past: 'opened', ing: 'opening' },
+      '关': { en: 'close', past: 'closed', ing: 'closing' },
+      '买': { en: 'buy', past: 'bought', ing: 'buying' },
+      '卖': { en: 'sell', past: 'sold', ing: 'selling' },
+      '给': { en: 'give', past: 'gave', ing: 'giving' },
+      '拿': { en: 'take', past: 'took', ing: 'taking' },
+      '带': { en: 'bring', past: 'brought', ing: 'bringing' },
+      '放': { en: 'put', past: 'put', ing: 'putting' },
+      '找': { en: 'find', past: 'found', ing: 'finding' },
+      '用': { en: 'use', past: 'used', ing: 'using' },
+      '打': { en: 'hit', past: 'hit', ing: 'hitting' },
+      '玩': { en: 'play', past: 'played', ing: 'playing' },
+      '唱': { en: 'sing', past: 'sang', ing: 'singing' },
+      '跳': { en: 'jump', past: 'jumped', ing: 'jumping' },
+      '飞': { en: 'fly', past: 'flew', ing: 'flying' },
+      '游': { en: 'swim', past: 'swam', ing: 'swimming' },
+      '游泳': { en: 'swim', past: 'swam', ing: 'swimming' },
+      '爱': { en: 'love', past: 'loved', ing: 'loving' }, '享受': { en: 'enjoy', past: 'enjoyed', ing: 'enjoying' },
+      '喜欢': { en: 'like', past: 'liked', ing: 'liking' },
+      '讨厌': { en: 'hate', past: 'hated', ing: 'hating' },
+      '怕': { en: 'fear', past: 'feared', ing: 'fearing' },
+      '希望': { en: 'hope', past: 'hoped', ing: 'hoping' },
+      '想': { en: 'want', past: 'wanted', ing: 'wanting' },
+      '认为': { en: 'think', past: 'thought', ing: 'thinking' },
+      '觉得': { en: 'feel', past: 'felt', ing: 'feeling' },
+      '知道': { en: 'know', past: 'knew', ing: 'knowing' },
+      '明白': { en: 'understand', past: 'understood', ing: 'understanding' },
+      '懂': { en: 'understand', past: 'understood', ing: 'understanding' },
+      '记住': { en: 'remember', past: 'remembered', ing: 'remembering' },
+      '忘记': { en: 'forget', past: 'forgot', ing: 'forgetting' },
+      '同意': { en: 'agree', past: 'agreed', ing: 'agreeing' },
+      '拒绝': { en: 'refuse', past: 'refused', ing: 'refusing' },
+      '帮助': { en: 'help', past: 'helped', ing: 'helping' },
+      '支持': { en: 'support', past: 'supported', ing: 'supporting' },
+      '改变': { en: 'change', past: 'changed', ing: 'changing' },
+      '提高': { en: 'improve', past: 'improved', ing: 'improving' },
+      '增加': { en: 'increase', past: 'increased', ing: 'increasing' },
+      '减少': { en: 'reduce', past: 'reduced', ing: 'reducing' },
+      '发展': { en: 'develop', past: 'developed', ing: 'developing' },
+      '建设': { en: 'build', past: 'built', ing: 'building' },
+      '创造': { en: 'create', past: 'created', ing: 'creating' },
+      '生产': { en: 'produce', past: 'produced', ing: 'producing' },
+      '提供': { en: 'provide', past: 'provided', ing: 'providing' },
+      '选择': { en: 'choose', past: 'chose', ing: 'choosing' },
+      '决定': { en: 'decide', past: 'decided', ing: 'deciding' },
+      '计划': { en: 'plan', past: 'planned', ing: 'planning' },
+      '开始': { en: 'start', past: 'started', ing: 'starting' },
+      '结束': { en: 'finish', past: 'finished', ing: 'finishing' },
+      '完成': { en: 'complete', past: 'completed', ing: 'completing' },
+      '继续': { en: 'continue', past: 'continued', ing: 'continuing' },
+      '停止': { en: 'stop', past: 'stopped', ing: 'stopping' },
+      '等待': { en: 'wait', past: 'waited', ing: 'waiting' },
+      '寻找': { en: 'search', past: 'searched', ing: 'searching' },
+      '发现': { en: 'discover', past: 'discovered', ing: 'discovering' },
+      '研究': { en: 'research', past: 'researched', ing: 'researching' },
+      '分析': { en: 'analyze', past: 'analyzed', ing: 'analyzing' },
+      '解决': { en: 'solve', past: 'solved', ing: 'solving' },
+      '解释': { en: 'explain', past: 'explained', ing: 'explaining' },
+      '证明': { en: 'prove', past: 'proved', ing: 'proving' },
+      '表示': { en: 'indicate', past: 'indicated', ing: 'indicating' },
+      '说明': { en: 'explain', past: 'explained', ing: 'explaining' },
+      '包括': { en: 'include', past: 'included', ing: 'including' },
+      '包含': { en: 'contain', past: 'contained', ing: 'containing' },
+      '属于': { en: 'belong', past: 'belonged', ing: 'belonging' },
+      '出现': { en: 'appear', past: 'appeared', ing: 'appearing' },
+      '发生': { en: 'happen', past: 'happened', ing: 'happening' },
+      '成为': { en: 'become', past: 'became', ing: 'becoming' },
+      '变成': { en: 'turn into', past: 'turned into', ing: 'turning into' },
+      '带来': { en: 'bring', past: 'brought', ing: 'bringing' },
+      '造成': { en: 'cause', past: 'caused', ing: 'causing' },
+      '影响': { en: 'affect', past: 'affected', ing: 'affecting' },
+      '控制': { en: 'control', past: 'controlled', ing: 'controlling' },
+      '管理': { en: 'manage', past: 'managed', ing: 'managing' },
+      '组织': { en: 'organize', past: 'organized', ing: 'organizing' },
+      '连接': { en: 'connect', past: 'connected', ing: 'connecting' },
+      '保护': { en: 'protect', past: 'protected', ing: 'protecting' },
+      '节约': { en: 'save', past: 'saved', ing: 'saving' },
+      '分享': { en: 'share', past: 'shared', ing: 'sharing' },
+      '交流': { en: 'exchange', past: 'exchanged', ing: 'exchanging' },
+      '合作': { en: 'cooperate', past: 'cooperated', ing: 'cooperating' },
+      '竞争': { en: 'compete', past: 'competed', ing: 'competing' },
+      '庆祝': { en: 'celebrate', past: 'celebrated', ing: 'celebrating' },
+      '参观': { en: 'visit', past: 'visited', ing: 'visiting' },
+      '访问': { en: 'visit', past: 'visited', ing: 'visiting' },
+      '旅行': { en: 'travel', past: 'traveled', ing: 'traveling' },
+      '出发': { en: 'set off', past: 'set off', ing: 'setting off' },
+      '到达': { en: 'arrive', past: 'arrived', ing: 'arriving' },
+      '进入': { en: 'enter', past: 'entered', ing: 'entering' },
+      '离开': { en: 'leave', past: 'left', ing: 'leaving' },
+      '安装': { en: 'install', past: 'installed', ing: 'installing' },
+      '下载': { en: 'download', past: 'downloaded', ing: 'downloading' },
+      '上传': { en: 'upload', past: 'uploaded', ing: 'uploading' },
+      '运行': { en: 'run', past: 'ran', ing: 'running' },
+      '测试': { en: 'test', past: 'tested', ing: 'testing' },
+      '查询': { en: 'query', past: 'queried', ing: 'querying' },
+      '搜索': { en: 'search', past: 'searched', ing: 'searching' },
+      '复制': { en: 'copy', past: 'copied', ing: 'copying' },
+      '粘贴': { en: 'paste', past: 'pasted', ing: 'pasting' },
+      '保存': { en: 'save', past: 'saved', ing: 'saving' },
+      '删除': { en: 'delete', past: 'deleted', ing: 'deleting' },
+      '编辑': { en: 'edit', past: 'edited', ing: 'editing' },
+      '翻译': { en: 'translate', past: 'translated', ing: 'translating' },
+
+      /* 形容词 */
+      '好': 'good', '坏': 'bad', '大': 'big', '小': 'small', '多': 'many',
+      '少': 'few', '高': 'tall', '矮': 'short', '长': 'long', '短': 'short',
+      '新': 'new', '旧': 'old', '老': 'old', '年轻': 'young', '快': 'fast',
+      '慢': 'slow', '早': 'early', '晚': 'late', '热': 'hot', '冷': 'cold',
+      '暖': 'warm', '凉': 'cool',  '湿': 'wet', '干净': 'clean',
+      '脏': 'dirty', '漂亮': 'beautiful', '美丽': 'beautiful', '好看': 'good-looking',
+      '丑': 'ugly', '帅': 'handsome', '可爱': 'cute', 
+      '笨': 'stupid', '聪明': 'smart', '能干': 'capable', '勤奋': 'hardworking',
+      '懒': 'lazy', '认真': 'serious',  '粗心': 'careless',
+      '仔细': 'careful',  '温柔': 'gentle', '友好': 'friendly',
+      '善良': 'kind', '诚实': 'honest', '勇敢': 'brave', '坚强': 'strong',
+      '虚弱': 'weak', '健康': 'healthy', '生病': 'sick', '累': 'tired',
+      '饿': 'hungry', '渴': 'thirsty', '困': 'sleepy', '开心': 'happy',
+      '高兴': 'happy', '快乐': 'happy', '幸福': 'happy', '难过': 'sad',
+      '伤心': 'sad', '生气': 'angry', '害怕': 'afraid', '紧张': 'nervous',
+      '担心': 'worried', '惊讶': 'surprised', '激动': 'excited', '兴奋': 'excited',
+      '无聊': 'boring', '有趣': 'interesting', '重要': 'important',
+      '必要': 'necessary', '容易': 'easy', '困难': 'difficult', '难': 'difficult',
+      '简单': 'simple', '复杂': 'complex',  '模糊': 'vague',
+      '正确': 'correct', '错误': 'wrong',  '错': 'wrong',
+      '真实': 'true', '假': 'false', '确实': 'true', '安全': 'safe',
+      '危险': 'dangerous', '便宜': 'cheap', '贵': 'expensive', ' rich': 'rich',
+      '富': 'rich', '穷': 'poor', '忙': 'busy', '闲': 'free', 
+      '安静': 'quiet', '吵': 'noisy', '热闹': 'lively', '拥挤': 'crowded',
+      '宽阔': 'wide', '窄': 'narrow', '厚': 'thick', '薄': 'thin', '重': 'heavy',
+      '轻': 'light', '亮': 'bright', '暗': 'dark', '黑': 'black', '白': 'white',
+      '红': 'red', '黄': 'yellow', '蓝': 'blue', '绿': 'green', '紫': 'purple',
+      '灰': 'gray', '棕': 'brown', '粉': 'pink', '金': 'golden', '银': 'silver',
+      '酸': 'sour', '甜': 'sweet', '苦': 'bitter', '辣': 'spicy', '咸': 'salty',
+      '香': 'fragrant', '臭': 'smelly', '美味': 'delicious', '好吃': 'delicious',
+      '流行': 'popular',  '著名': 'famous', '有名': 'famous',
+      '先进': 'advanced', '现代': 'modern', '古代': 'ancient', 
+      '国际': 'international', '全球': 'global',  '国内': 'domestic',
+      '本地': 'local', '特殊': 'special', '普通': 'ordinary', '一般': 'ordinary',
+      '具体': 'specific', '抽象': 'abstract',  '主要': 'main',
+      '基本': 'basic', '核心': 'core', '关键': 'key', '根本': 'fundamental',
+      '明显': 'obvious', '清楚': 'clear', '可靠': 'reliable', '稳定': 'stable',
+      '灵活': 'flexible', '方便': 'convenient', '实用': 'practical',
+      '有效': 'effective', '高效': 'efficient', '准确': 'accurate',
+      '精确': 'precise', '完整': 'complete', '全面': 'comprehensive',
+      '丰富': 'rich', '充足': 'sufficient', '足够': 'enough', '有限': 'limited',
+       '庞大': 'large', '微小': 'tiny', '巨大': 'huge',
+       '不同': 'different', '相似': 'similar', '独特': 'unique',
+       '相反': 'opposite', '共同': 'common', '普遍': 'common',
+      '个别': 'individual', '单独': 'single', '双重': 'double', '多重': 'multiple',
+      '最高': 'highest', '最低': 'lowest', '最大': 'largest', '最小': 'smallest',
+      '最好': 'best', '最差': 'worst', '更好': 'better', '更差': 'worse',
+      '慢慢': 'slowly', '渐渐': 'gradually', '轻轻': 'gently', '悄悄': 'quietly',
+      '偷偷': 'secretly', '常常': 'often', '刚刚': 'just', '好好': 'well',
+      '早早': 'early', '多多': 'more', '纷纷': 'one after another',
+      '往往': 'often', '处处': 'everywhere', '重重': 'heavily',
+      '看看': 'take a look', '试试': 'try', '想想': 'think', '说说': 'speak',
+      '走走': 'take a walk', '聊聊': 'chat', '等等': 'and so on',
+
+      /* 名词 */
+       '人们': 'people', '男人': 'man', '女人': 'woman',
+      '孩子': 'child', '小孩': 'child', '儿童': 'child', '男孩': 'boy',
+      '女孩': 'girl',  '同学': 'classmate', 
+        '护士': 'nurse', '工人': 'worker',
+      '农民': 'farmer', '司机': 'driver', '厨师': 'cook', '警察': 'police officer',
+      '律师': 'lawyer', '记者': 'journalist', '作家': 'writer', '画家': 'artist',
+      '科学家': 'scientist', '工程师': 'engineer', '程序员': 'programmer',
+      '经理': 'manager', '老板': 'boss', '员工': 'employee', '顾客': 'customer',
+      '客人': 'guest', '家长': 'parent', '父亲': 'father', '母亲': 'mother',
+      '爸爸': 'dad', '妈妈': 'mom', '哥哥': 'older brother', '弟弟': 'younger brother',
+      '姐姐': 'older sister', '妹妹': 'younger sister', '爷爷': 'grandfather',
+      '奶奶': 'grandmother', '外公': 'grandfather', '外婆': 'grandmother',
+      '家人': 'family', '家庭': 'family', '丈夫': 'husband', '妻子': 'wife',
+      '儿子': 'son', '女儿': 'daughter', '名字': 'name', '年龄': 'age',
+      '身体': 'body', '头': 'head', '脸': 'face', '眼睛': 'eye', '耳朵': 'ear',
+      '鼻子': 'nose', '嘴': 'mouth', '手': 'hand', '脚': 'foot', '腿': 'leg',
+      '心脏': 'heart', '头发': 'hair',  '生命': 'life',
+      '生活': 'life',  '学习': 'study', 
+      '大学': 'university', '学院': 'college', '教室': 'classroom', '课程': 'course',
+      '作业': 'homework', '考试': 'exam', '知识': 'knowledge', '技能': 'skill',
+       '能力': 'ability', '水平': 'level', '成绩': 'grade',
+      '证书': 'certificate', '文凭': 'diploma', 
+      '中文': 'Chinese', '汉语': 'Chinese', '英语': 'English', '英文': 'English',
+      '单词': 'word', '句子': 'sentence', '文章': 'article', '故事': 'story',
+      '诗': 'poem', '小说': 'novel',  '书本': 'book',
+      '杂志': 'magazine', '报纸': 'newspaper', '词典': 'dictionary',
+      '地图': 'map', '图片': 'picture', '照片': 'photo', 
+        '歌曲': 'song', '游戏': 'game',
+      '运动': 'sport', '体育': 'sports', '足球': 'football', '篮球': 'basketball',
+      '跑步': 'running',  '旅游': 'tourism', '景点': 'attraction',
+      '公园': 'park', '动物园': 'zoo', '博物馆': 'museum', '图书馆': 'library',
+      '医院': 'hospital', '银行': 'bank', '商店': 'shop', '超市': 'supermarket',
+      '市场': 'market', '餐厅': 'restaurant', '酒店': 'hotel', '宾馆': 'hotel',
+      '咖啡馆': 'cafe', '机场': 'airport', '车站': 'station', '火车站': 'railway station',
+      '地铁': 'subway', '公交': 'bus',  '车': 'car', '火车': 'train',
+      '飞机': 'plane', '船': 'ship', '自行车': 'bicycle', '路': 'road',
+      '街道': 'street', '桥': 'bridge', '广场': 'square', 
+      '乡村': 'countryside', '农村': 'rural area', 
+      '政府': 'government', '法律': 'law', '政策': 'policy', '制度': 'system',
+      '社会': 'society',   
+      '科学': 'science',  '经济': 'economy', '政治': 'politics',
+      '教育': 'education', '医疗': 'healthcare', '农业': 'agriculture',
+      '工业': 'industry', '商业': 'business', '贸易': 'trade', '金融': 'finance',
+       '企业': 'enterprise', '工厂': 'factory', '机构': 'institution',
+       '团队': 'team', '部门': 'department', '项目': 'project',
+      '任务': 'task', '会议': 'meeting',  '目标': 'goal',
+      '结果': 'result', '原因': 'reason',  
+      '方式': 'way', '办法': 'way', '方案': 'plan', '建议': 'suggestion',
+      '意见': 'opinion',  '想法': 'idea', '主意': 'idea',
+       '消息': 'message', '新闻': 'news', 
+      '资料': 'material', '文件': 'file', '报告': 'report', '表格': 'table',
+      '记录': 'record', '历史': 'history', '时间': 'time', '时候': 'time',
+      '日期': 'date', '年份': 'year', '月': 'month', '日': 'day', '天': 'day',
+      '星期': 'week', '周': 'week', '小时': 'hour', '分钟': 'minute',
+      '秒': 'second', '年': 'year', '岁': 'years old', '世纪': 'century',
+      '今天': 'today',  '昨天': 'yesterday',
+      '明天': 'tomorrow', '春季': 'spring', '夏季': 'summer', '秋季': 'autumn',
+      '冬季': 'winter', '春天': 'spring', '夏天': 'summer', '秋天': 'autumn',
+      '冬天': 'winter',  '气候': 'climate', '风': 'wind',
+      '雨': 'rain', '雪': 'snow', '云': 'cloud', '太阳': 'sun', '月亮': 'moon',
+      '星星': 'star', '天空': 'sky', '空气': 'air',  '火': 'fire',
+      '山': 'mountain', '河': 'river', '海': 'sea', '湖': 'lake', '树': 'tree',
+      '花': 'flower', '草': 'grass', '森林': 'forest', '动物': 'animal',
+      '植物': 'plant', '鸟': 'bird', '鱼': 'fish', '猫': 'cat', '狗': 'dog',
+      '食物': 'food', '饭': 'meal', '早餐': 'breakfast', '午餐': 'lunch',
+      '晚餐': 'dinner', '面包': 'bread', '米饭': 'rice', '面条': 'noodles',
+      '肉': 'meat', '鸡蛋': 'egg', '牛奶': 'milk',  
+      '果汁': 'juice', '啤酒': 'beer', '葡萄酒': 'wine', '糖': 'sugar',
+      '盐': 'salt', '油': 'oil', '水果': 'fruit',  '香蕉': 'banana',
+      '橘子': 'orange', '西瓜': 'watermelon', '葡萄': 'grape', '草莓': 'strawberry',
+      '蔬菜': 'vegetable', '土豆': 'potato', '西红柿': 'tomato',
+      '衣服': 'clothes', '鞋': 'shoes', '帽子': 'hat', '包': 'bag', '钱': 'money',
+      '价格': 'price', '费用': 'cost', '工资': 'salary', 
+       '家': 'home',  '窗': 'window', '桌子': 'table',
+      '椅子': 'chair', '床': 'bed', '灯': 'light', 
+      '手机': 'phone', '电话': 'phone', '电视': 'TV', '网络': 'network',
+      '互联网': 'the Internet', '网站': 'website', '网页': 'web page',
+      '软件': 'software', '硬件': 'hardware', '程序': 'program', '代码': 'code',
+      '数据': 'data', '数据库': 'database', '服务器': 'server', '浏览器': 'browser',
+      '密码': 'password', '账号': 'account', '账户': 'account', '邮箱': 'email',
+      '电子邮件': 'email', '信息': 'information', '芯片': 'chip', '电池': 'battery',
+      '机器': 'machine', '设备': 'device', '工具': 'tool', '材料': 'material',
+      '产品': 'product', '商品': 'product', '服务': 'service', '质量': 'quality',
+      '数量': 'quantity', '种类': 'type', '类型': 'type', '部分': 'part',
+      '整体': 'whole', '方面': 'aspect', '领域': 'field', '范围': 'range',
+      '环境': 'environment', '资源': 'resource', '能源': 'energy', '空间': 'space',
+      '地方': 'place', '位置': 'position', '方向': 'direction', '距离': 'distance',
+      '速度': 'speed', '温度': 'temperature', '重量': 'weight', ' Height': 'height',
+      '高度': 'height', '深度': 'depth', '宽度': 'width', '长度': 'length',
+      '大小': 'size', '形状': 'shape', '颜色': 'color', '声音': 'sound',
+      '味道': 'taste', '感觉': 'feeling', '心情': 'mood', '精神': 'spirit',
+      '意思': 'meaning', '含义': 'meaning', '意义': 'significance',
+      '价值': 'value', '作用': 'role',  '效果': 'effect',
+      '优点': 'advantage', '缺点': 'disadvantage', '优势': 'advantage',
+      '风险': 'risk', '机会': 'opportunity', '挑战': 'challenge',
+      '压力': 'pressure', '责任': 'responsibility', '权利': 'right',
+      '义务': 'duty', '自由': 'freedom', '和平': 'peace', '战争': 'war',
+       '地球': 'Earth', '人类': 'humanity', '自然': 'nature',
+      '未来': 'future', '现在': 'present', '过去': 'past', '现实': 'reality',
+      '梦想': 'dream', '理想': 'ideal',  '信心': 'confidence',
+      '勇气': 'courage', '耐心': 'patience', '努力': 'effort', '成功': 'success',
+      '失败': 'failure', '进步': 'progress', '变化': 'change', 
+      '增长': 'growth', '下降': 'decline', '创新': 'innovation', '发明': 'invention',
+        '实验': 'experiment',
+      '理论': 'theory', '实践': 'practice', '概念': 'concept', '原理': 'principle',
+      '规律': 'law', '现象': 'phenomenon', '过程': 'process', '阶段': 'stage',
+      '程度': 'degree', '标准': 'standard', '要求': 'requirement', '条件': 'condition',
+      '情况': 'situation', '状态': 'state', '事实': 'fact', '真相': 'truth',
+      '例子': 'example', '实例': 'example',  '证据': 'evidence',
+      '结论': 'conclusion',  
+      '描述': 'description', '介绍': 'introduction', 
+      '讨论': 'discussion', '辩论': 'debate',  '沟通': 'communication',
+      '关系': 'relationship', '联系': 'connection', '区别': 'difference',
+      '相同': 'similarity', '比较': 'comparison', '对比': 'contrast',
+        '判断': 'judgment', '观点': 'opinion',
+      '态度': 'attitude', '立场': 'position', '原则': 'principle', '规则': 'rule',
+       '步骤': 'step', '措施': 'measure', '手段': 'means',
+      '技术': 'technique', '技巧': 'skill', '经验': 'experience', '教训': 'lesson',
+      '习惯': 'habit', '爱好': 'hobby', '兴趣': 'interest', '特长': 'strength',
+      '节日': 'festival', '假期': 'holiday', '生日': 'birthday', '婚礼': 'wedding',
+      '礼物': 'gift', '贺卡': 'card', '红包': 'red envelope', '灯笼': 'lantern',
+      '饺子': 'dumplings', '月饼': 'mooncake', '粽子': 'rice dumpling',
+      '国旗': 'national flag', '国歌': 'national anthem', '语言': 'language',
+      '民族': 'ethnic group', '宗教': 'religion', '风俗': 'custom', '传统': 'tradition',
+      '艺术': 'art', '音乐': 'music', '舞蹈': 'dance', '戏剧': 'drama',
+      '电影': 'film', '摄影': 'photography', '书法': 'calligraphy',
+      '绘画': 'painting', '雕塑': 'sculpture', '建筑': 'architecture',
+      '设计': 'design', '时尚': 'fashion', '美食': 'cuisine', '文化': 'culture',
+
+      /* 数词 · 量词搭配 */
+      '零': 'zero', '一': 'one', '二': 'two', '两': 'two', '三': 'three',
+      '四': 'four', '五': 'five', '六': 'six', '七': 'seven', '八': 'eight',
+      '九': 'nine', '十': 'ten', '百': 'hundred', '千': 'thousand',
+      '万': 'ten thousand', '亿': 'hundred million', '半': 'half',
+      '第一': 'first', '第二': 'second', '第三': 'third', '几': 'a few',
+      '一点': 'a bit', '一些': 'some', '许多': 'many', '很多': 'many',
+      '大量': 'a lot of', '少数': 'a few', '多数': 'most', '一半': 'half',
+      '双': 'pair of', '对': 'pair of', '群': 'group of', '批': 'batch of',
+      '杯': 'cup of', '碗': 'bowl of', '瓶': 'bottle of', '盒': 'box of',
+      '袋': 'bag of', '盘': 'plate of', '份': 'serving of', '张': '',
+      '只': '', '条': '', '根': '', '块': '', '片': '', '本': '', '册': '',
+      '支': '', '把': '', '件': '', '种': 'kind of', '类': 'type of',
+      '次': 'times', '遍': 'times',  '场': '', '部': '',
+      '辆': '', '架': '', '艘': '', '座': '', '间': '', '栋': '', '扇': '',
+      '位': '', '名': '', '个': '', '门': '', '节': '', '页': '', '段': '',
+      '句': '', '字': '', '词': '', '题': '', '道': '', '首': '', '幅': '',
+      '台': '', '套': '', '组': '', '排': '', '行': '', '列': '', '点': '',
+
+      /* 常见可数/不可数名词的冠词与复数（供句式引擎使用） */
+      '电脑': { en: 'computer', plural: 'computers', article: 'a' },
+      '书': { en: 'book', plural: 'books', article: 'a' },
+      '苹果': { en: 'apple', plural: 'apples', article: 'an' },
+      '学生': { en: 'student', plural: 'students', article: 'a' },
+      '老师': { en: 'teacher', plural: 'teachers', article: 'a' },
+      '医生': { en: 'doctor', plural: 'doctors', article: 'a' },
+      '朋友': { en: 'friend', plural: 'friends', article: 'a' },
+      '人': { en: 'person', plural: 'people', article: 'a' },
+      '城市': { en: 'city', plural: 'cities', article: 'a' },
+      '国家': { en: 'country', plural: 'countries', article: 'a' },
+      '工作': { en: 'work', past: 'worked', ing: 'working', plural: 'jobs', article: 'a' },
+      '问题': { en: 'question', plural: 'questions', article: 'a' },
+      '答案': { en: 'answer', plural: 'answers', article: 'an' },
+      '方法': { en: 'method', plural: 'methods', article: 'a' },
+      '公司': { en: 'company', plural: 'companies', article: 'a' },
+      '学校': { en: 'school', plural: 'schools', article: 'a' },
+      '房子': { en: 'house', plural: 'houses', article: 'a' },
+      '房间': { en: 'room', plural: 'rooms', article: 'a' },
+      '汽车': { en: 'car', plural: 'cars', article: 'a' },
+      '咖啡': { en: 'coffee', article: 'a cup of' },
+      '茶': { en: 'tea', article: 'a cup of' },
+      '水': { en: 'water' },
+      '天气': { en: 'weather', article: 'the' },
+      '人工智能': { en: 'artificial intelligence' },
+      '世界': { en: 'the world' }
+    },
+
+    CLASSIFIERS: {
+      '个': '', '位': '', '名': '', '只': '', '条': '', '根': '', '块': '',
+      '片': '', '本': '', '册': '', '支': '', '把': '', '件': '', '张': '',
+      '间': '', '栋': '', '座': '', '辆': '', '架': '', '艘': '', '门': '',
+      '节': '', '页': '', '段': '', '句': '', '字': '', '词': '', '题': '',
+      '道': '', '首': '', '幅': '', '台': '', '套': '', '组': '', '排': '',
+      '行': '', '列': '', '点': '', '场': '', '部': '', '种': 'kind of',
+      '类': 'type of', '次': 'times', '遍': 'times', '回': 'times',
+      '杯': 'cup of', '碗': 'bowl of', '瓶': 'bottle of', '盒': 'box of',
+      '袋': 'bag of', '盘': 'plate of', '份': 'serving of', '双': 'pair of',
+      '对': 'pair of', '群': 'group of', '批': 'batch of', '年': ' years', '日': '',
+      '月': ' months', '天': ' days', '岁': ' years old', '小时': ' hours',
+      '分钟': ' minutes', '星期': ' weeks', '周': ' weeks'
+    },
+
+    PUNCT: {
+      '，': ', ', '、': ', ', '。': '. ', '．': '. ',  '！': '! ',
+      '？': '? ', '；': '; ', '：': ': ',  '…': '... ',
+      '（': ' (', '）': ') ', '【': ' [', '】': '] ', '〔': ' [', '〕': '] ',
+      '《': '"', '》': '"', '「': '"', '」': '"', '『': '"', '』': '"',
+      '“': '"', '”': '"', '‘': "'", '’': "'", '—': ' - ', '－': '-',
+      '～': '~', '·': ' ', '　': ' ', '｜': '|', '／': '/', '＃': '#',
+      '％': '%', '＋': '+', '＝': '=', '＆': '&', '＠': '@'
+    },
+
+    /* 英→中轻量固定短语与功能词表（不重复内嵌大词典；主体词形复用页面内嵌词库） */
+    EN_PHRASES: {
+      'how are you': '你好吗', 'thank you very much': '非常感谢', 'thank you for your help': '谢谢你的帮助',
+      'thank you': '谢谢', 'you are welcome': '不客气', 'excuse me': '请问', 'i am sorry': '对不起',
+      'nice to meet you': '很高兴认识你', 'good morning': '早上好', 'good afternoon': '下午好',
+      'good evening': '晚上好', 'good night': '晚安', 'goodbye': '再见', 'see you': '再见',
+      'happy birthday': '生日快乐', 'happy new year': '新年快乐', 'good luck': '祝你好运',
+      'my name is': '我叫', 'i am from': '我来自', 'i live in': '我住在',
+      'what is your name': '你叫什么名字', 'where are you from': '你是哪里人',
+      'where do you live': '你住在哪里', 'what time is it': '现在几点',
+      'what does this mean': '这是什么意思', 'what are you doing': '你在做什么',
+      'what about you': '你呢', 'how much': '多少钱', 'how many': '多少', 'how old': '几岁',
+      'how long': '多久', 'how far': '多远', 'there is': '有', 'there are': '有',
+      'i do not know': '我不知道', 'i do not understand': '我不明白',
+      'i agree': '我同意', 'i disagree': '我不同意', 'of course': '当然',
+      'no problem': '没问题', 'it does not matter': '没关系', 'wait a moment': '等一下',
+      'let us': '我们', "let's": '我们', 'please wait': '请稍等',
+      'artificial intelligence': '人工智能', 'machine learning': '机器学习',
+      'deep learning': '深度学习', 'big data': '大数据', 'cloud computing': '云计算',
+      'the internet of things': '物联网', 'the internet': '互联网',
+      'virtual reality': '虚拟现实', 'augmented reality': '增强现实',
+      'programming language': '编程语言', 'operating system': '操作系统',
+      'search engine': '搜索引擎', 'source code': '源代码', 'open source': '开源',
+      'new energy vehicle': '新能源汽车', 'electric vehicle': '电动汽车',
+      'carbon emissions': '碳排放', 'carbon neutrality': '碳中和',
+      'sustainable development': '可持续发展', 'climate change': '气候变化',
+      'supply chain': '供应链', 'the united states': '美国', 'the united kingdom': '英国',
+      'the united nations': '联合国', 'the world health organization': '世界卫生组织',
+      'the spring festival': '春节', 'the mid-autumn festival': '中秋节',
+      'the great wall': '长城', 'the forbidden city': '故宫',
+      'the belt and road initiative': '一带一路', 'chinese government': '中国政府',
+      'hello, world': '你好，世界', 'i like programming': '我喜欢编程',
+      'i like reading': '我喜欢读书', 'go to the park': '去公园', 'live in china': '在中国生活',
+      'work in shanghai': '在上海工作'
+    },
+    EN_WORDS: {
+      'i': '我', 'you': '你', 'he': '他', 'she': '她', 'it': '它', 'we': '我们', 'they': '他们',
+      'me': '我', 'him': '他', 'her': '她', 'us': '我们', 'them': '他们',
+      'my': '我的', 'your': '你的', 'his': '他的', 'its': '它的', 'our': '我们的', 'their': '他们的',
+      'this': '这个', 'that': '那个', 'these': '这些', 'those': '那些',
+      'what': '什么', 'who': '谁', 'where': '哪里', 'when': '什么时候', 'why': '为什么',
+      'how': '怎么', 'which': '哪个', 'am': '', 'is': '是', 'are': '是', 'was': '是', 'were': '是',
+      'be': '是', 'been': '是', 'being': '是', 'can': '能', 'could': '能', 'will': '会',
+      'would': '会', 'should': '应该', 'must': '必须', 'may': '可以', 'might': '可能',
+      'do': '', 'does': '', 'did': '', 'done': '', 'have': '有', 'has': '有', 'had': '有',
+      'not': '不', "don't": '不', "doesn't": '不', "didn't": '不',
+      'no': '没有', 'never': '从不', 'always': '总是', 'often': '经常', 'sometimes': '有时候',
+      'and': '和', 'or': '或者', 'but': '但是', 'because': '因为', 'so': '所以', 'if': '如果',
+      'although': '虽然', 'though': '虽然', 'however': '然而', 'then': '然后', 'also': '也',
+      'with': '和', 'in': '在', 'on': '在……上', 'at': '在', 'to': '到', 'from': '从',
+      'for': '为了', 'of': '的', 'about': '关于', 'by': '通过', 'as': '作为', 'than': '比',
+      'a': '', 'an': '', 'the': '', 'very': '很', 'too': '太', 'more': '更', 'most': '最',
+      'really': '真的', 'just': '刚刚', 'now': '现在', 'today': '今天', 'tomorrow': '明天',
+      'yesterday': '昨天', 'here': '这里', 'there': '那里', 'please': '请',
+      'yes': '是', 'hello': '你好', 'hi': '你好', 'sorry': '对不起', 'thanks': '谢谢',
+      'good': '好', 'bad': '坏', 'great': '很棒', 'nice': '好', 'happy': '开心',
+      'beautiful': '漂亮', 'important': '重要', 'interesting': '有趣', 'rich': '丰富',
+      'world': '世界', 'weather': '天气', 'like': '喜欢', 'love': '爱', 'enjoy': '享受',
+      'want': '想要', 'need': '需要', 'hope': '希望', 'think': '认为', 'know': '知道',
+      'say': '说', 'says': '说', 'speak': '说', 'tell': '告诉', 'ask': '问',
+      'go': '去', 'goes': '去', 'come': '来', 'eat': '吃', 'drink': '喝', 'read': '读',
+      'write': '写', 'learn': '学习', 'study': '学习', 'work': '工作', 'works': '工作',
+      'live': '生活', 'play': '玩', 'help': '帮助', 'make': '做', 'take': '拿', 'give': '给',
+      'see': '看见', 'look': '看', 'listen': '听', 'use': '使用', 'open': '打开', 'close': '关闭',
+      'buy': '买', 'sell': '卖', 'find': '找到', 'build': '建造', 'change': '改变',
+      'become': '成为', 'programming': '编程', 'reading': '读书', 'books': '书',
+      'book': '书', 'apple': '苹果', 'apples': '苹果', 'coffee': '咖啡',
+      'festival': '节日', 'culture': '文化', 'teacher': '老师', 'student': '学生',
+      'park': '公园', 'china': '中国', 'beijing': '北京', 'shanghai': '上海'
+    },
+
+    POSSESSIVE: {
+      '我': 'my', '你': 'your', '您': 'your', '他': 'his', '她': 'her',
+      '它': 'its', '我们': 'our', '你们': 'your', '他们': 'their',
+      '她们': 'their', '它们': 'their', '自己': 'oneself'
+    },
+
+    WH: {
+      '什么': 'what', '谁': 'who', '哪里': 'where', '哪儿': 'where',
+      '为什么': 'why', '怎么': 'how', '怎样': 'how', '怎么样': 'how',
+      '多少': 'how many', '几': 'how many', '哪个': 'which', '哪些': 'which'
+    },
+
+    MODALS: {
+      '能': 'can', '会': 'can', '可以': 'can', '能够': 'can',
+      '应该': 'should', '应当': 'should', '必须': 'must', '要': 'want to',
+      '想': 'want to', '希望': 'hope to', '喜欢': 'like', '有': 'have',
+      '爱': 'love', '需要': 'need', '愿意': 'be willing to'
+    }
+  };
+})();
+
+</script>
+<script>
+/*!
+ * translate-engine.js —— WordQuery 纯本地离线中译英引擎（ES5，零网络请求）
+ *
+ * 设计原则：
+ *   1. 词典驱动：数据全部来自 window.__WQ_TRANSLATE_DICT__，可独立替换/扩充。
+ *   2. 正向最大匹配（FMM）+ 数字/量词/叠词/标点处理，逐句翻译后按原位置拼回。
+ *   3. 轻量句式组装：系动词、否定、疑问、进行时、过去、所有格、Wh 前置。
+ *   4. 不臆造：词典未覆盖的中文片段原样保留为【未覆盖：原文】并计入覆盖率；
+ *      引擎返回 covered / uncovered 供 UI 明确提示；无可译内容时返回 error。
+ *
+ * 对外 API：window.__WQ_TRANSLATE__.translate(text) -> {
+ *   text, coverage, covered, total, uncovered, error, empty, tooLong, maxChars
+ * }
+ */
+(function () {
+  'use strict';
+
+  var DICT = window.__WQ_TRANSLATE_DICT__;
+  if (!DICT) return;
+
+  var MAX_CHARS = DICT.MAX_CHARS || 2000;
+  var MAX_KEY_LEN = 14;
+  var BY_LEN = [];
+  var PARTICLES = {
+    '\u7684': 1, '\u5730': 1, '\u5f97': 1, '\u7740': 1, '\u4e86': 1, '\u8fc7': 1,
+    '\u5417': 1, '\u5462': 1, '\u5427': 1, '\u554a': 1, '\u5440': 1, '\u54e6': 1, '\u55ef': 1,
+    '\u561b': 1, '\u5566': 1, '\u54d1': 1, '\u54df': 1, '\u54ce': 1, '\u55bd': 1, '\u556a': 1
+  };
+  var CN_NUM = {
+    '\u96f6': 0, '\u3007': 0, '\u4e00': 1, '\u58f9': 1, '\u4e8c': 2, '\u4e24': 2, '\u8d30': 2,
+    '\u4e09': 3, '\u53c1': 3, '\u56db': 4, '\u8086': 4, '\u4e94': 5, '\u4f0d': 5, '\u516d': 6,
+    '\u9646': 6, '\u4e03': 7, '\u67d2': 7, '\u516b': 8, '\u634c': 8, '\u4e5d': 9, '\u7396': 9
+  };
+  var CN_UNIT = { '\u5341': 10, '\u62fe': 10, '\u767e': 100, '\u4f70': 100, '\u5343': 1000, '\u4edf': 1000, '\u4e07': 10000, '\u4ebf': 100000000 };
+  var CN_DIGIT_CHAR = {
+    '\u96f6': '0', '\u3007': '0', '\u4e00': '1', '\u58f9': '1', '\u4e8c': '2', '\u4e24': '2', '\u8d30': '2',
+    '\u4e09': '3', '\u53c1': '3', '\u56db': '4', '\u8086': '4', '\u4e94': '5', '\u4f0d': '5', '\u516d': '6',
+    '\u9646': '6', '\u4e03': '7', '\u67d2': '7', '\u516b': '8', '\u634c': '8', '\u4e5d': '9', '\u7396': '9'
+  };
+  var NUM_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine',
+    'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen',
+    'eighteen', 'nineteen', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy',
+    'eighty', 'ninety'];
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'];
+  var ORDINAL_SUFFIX = { '1': 'st', '2': 'nd', '3': 'rd' };
+  var CONTAINERS = {
+    'cup of': 'cups of', 'bottle of': 'bottles of', 'bowl of': 'bowls of',
+    'box of': 'boxes of', 'bag of': 'bags of', 'plate of': 'plates of',
+    'pair of': 'pairs of', 'group of': 'groups of', 'batch of': 'batches of',
+    'serving of': 'servings of', 'kind of': 'kinds of', 'type of': 'types of'
+  };
+  var BE = {
+    'I': 'am', 'we': 'are', 'you': 'are', 'they': 'are',
+    'these': 'are', 'those': 'are', 'he': 'is', 'she': 'is', 'it': 'is', 'this': 'is'
+  };
+  var THIRD_SINGULAR = { 'he': 1, 'she': 1, 'it': 1, 'this': 1 };
+  var WH_VALUES = {};
+  var MEANINGFUL_KINDS = { 'word': 1, 'phrase': 1, 'proper': 1, 'idiom': 1, 'num': 1, 'month': 1, 'unknown': 1 };
+  var KIND_OF = { 'WORDS': 'word', 'PROPER': 'proper', 'IDIOMS': 'idiom', 'PHRASES': 'phrase' };
+
+  function has(obj, key) {
+    return Object.prototype.hasOwnProperty.call(obj, key);
+  }
+  function enOf(v) {
+    if (v === null || v === undefined) return '';
+    if (typeof v === 'string') return v;
+    return typeof v.en === 'string' ? v.en : '';
+  }
+  function entryOf(v, kind) {
+    return {
+      en: enOf(v),
+      kind: kind,
+      past: (typeof v === 'object' && v && typeof v.past === 'string') ? v.past : '',
+      ing: (typeof v === 'object' && v && typeof v.ing === 'string') ? v.ing : '',
+      plural: (typeof v === 'object' && v && typeof v.plural === 'string') ? v.plural : '',
+      article: (typeof v === 'object' && v && typeof v.article === 'string') ? v.article : ''
+    };
+  }
+
+  /* 按长度建立正向最大匹配索引；同长度优先级：短语 > 成语 > 专名 > 常用词。
+     单字专名若与常用词冲突则让位给常用词，避免「金/高/红」被误作姓氏。 */
+  function buildLookup() {
+    var i, k, len, bucket, order = ['WORDS', 'PROPER', 'IDIOMS', 'PHRASES'];
+    BY_LEN = [];
+    for (len = 1; len <= MAX_KEY_LEN; len++) BY_LEN[len] = {};
+    for (var o = 0; o < order.length; o++) {
+      var group = DICT[order[o]] || {};
+      var keys = [];
+      for (k in group) if (has(group, k)) keys.push(k);
+      keys.sort(function (a, b) { return a.length - b.length; });
+      for (i = 0; i < keys.length; i++) {
+        k = keys[i];
+        len = k.length;
+        if (len < 1 || len > MAX_KEY_LEN) continue;
+        if (order[o] === 'PROPER' && len === 1 && has(DICT.WORDS, k)) continue;
+        bucket = BY_LEN[len];
+        bucket[k] = entryOf(group[k], KIND_OF[order[o]]);
+      }
+    }
+    var wh = DICT.WH || {};
+    for (k in wh) if (has(wh, k)) WH_VALUES[wh[k]] = 1;
+  }
+  buildLookup();
+
+  function isCJK(c) {
+    return (c >= '\u4e00' && c <= '\u9fff') || (c >= '\u3400' && c <= '\u4dbf');
+  }
+  function isCJKPunct(c) {
+    var cc = c.charCodeAt(0);
+    return (cc >= 0x3000 && cc <= 0x303f) || (cc >= 0xff00 && cc <= 0xffef);
+  }
+  function isAsciiRun(c) {
+    return /[A-Za-z0-9+\-_./#@%&]/.test(c);
+  }
+  function isSentenceEnd(c) {
+    return c === '\u3002' || c === '\uff01' || c === '\uff1f' || c === '!' ||
+      c === '?' || c === '\uff1b' || c === ';' || c === '\u2026';
+  }
+
+  function numWords(n) {
+    if (n < 0 || n > 99) return String(n);
+    if (n < 20) return NUM_WORDS[n];
+    return NUM_WORDS[18 + Math.floor(n / 10)] + (n % 10 ? '-' + NUM_WORDS[n % 10] : '');
+  }
+
+  function ordinal(n) {
+    var s = String(n);
+    var last2 = n % 100;
+    if (last2 >= 11 && last2 <= 13) return s + 'th';
+    return s + (has(ORDINAL_SUFFIX, s.charAt(s.length - 1)) ? ORDINAL_SUFFIX[s.charAt(s.length - 1)] : 'th');
+  }
+
+  function parseChineseNumber(s) {
+    var digitsOnly = true, digits = '', i, c;
+    for (i = 0; i < s.length; i++) {
+      c = s.charAt(i);
+      if (has(CN_DIGIT_CHAR, c)) digits += CN_DIGIT_CHAR[c];
+      else digitsOnly = false;
+    }
+    if (digitsOnly && digits.length >= 4) {
+      return { en: digits, value: parseInt(digits, 10) || 0 };
+    }
+    var total = 0, section = 0, num = 0, unit;
+    for (i = 0; i < s.length; i++) {
+      c = s.charAt(i);
+      if (has(CN_NUM, c)) num = CN_NUM[c];
+      else if (has(CN_UNIT, c)) {
+        unit = CN_UNIT[c];
+        if (unit >= 10000) {
+          section = (section + num) * unit;
+          total += section;
+          section = 0;
+          num = 0;
+        } else {
+          section += (num || 1) * unit;
+          num = 0;
+        }
+      }
+    }
+    var val = total + section + num;
+    return { en: val <= 99 ? numWords(val) : String(val), value: val };
+  }
+
+  function parseNumberAt(text, i) {
+    var c = text.charAt(i), j = i;
+    if (c >= '0' && c <= '9') {
+      while (j < text.length && /[0-9.,%]/.test(text.charAt(j))) j++;
+      var raw = text.slice(i, j);
+      return { raw: raw, en: raw, value: parseFloat(raw.replace(/[,%]/g, '')) || 0, len: j - i };
+    }
+    if (has(CN_NUM, c) || has(CN_UNIT, c)) {
+      while (j < text.length && (has(CN_NUM, text.charAt(j)) || has(CN_UNIT, text.charAt(j)))) j++;
+      var cn = text.slice(i, j);
+      var parsed = parseChineseNumber(cn);
+      return { raw: cn, en: parsed.en, value: parsed.value, len: j - i };
+    }
+    return null;
+  }
+
+  function matchClassifier(text, i) {
+    var len, key;
+    for (len = 2; len >= 1; len--) {
+      key = text.substr(i, len);
+      if (has(DICT.CLASSIFIERS, key)) return { raw: key, en: DICT.CLASSIFIERS[key], len: len };
+    }
+    return null;
+  }
+
+  function tokenize(sentence) {
+    var units = [], i = 0, n = sentence.length, len, found, k, j;
+    while (i < n) {
+      var c = sentence.charAt(i);
+      if (c === ' ' || c === '\t' || c === '\r') {
+        units.push({ raw: c, en: ' ', kind: 'space', known: true });
+        i++;
+        continue;
+      }
+      if (has(DICT.PUNCT, c)) {
+        units.push({ raw: c, en: DICT.PUNCT[c], kind: 'punct', known: true });
+        i++;
+        continue;
+      }
+      if (isCJKPunct(c)) {
+        units.push({ raw: c, en: ' ', kind: 'punct', known: true });
+        i++;
+        continue;
+      }
+      var num = parseNumberAt(sentence, i);
+      if (num) {
+        var nu = { raw: num.raw, en: num.en, value: num.value, kind: 'num', known: true };
+        units.push(nu);
+        i += num.len;
+        if (num.value >= 1 && num.value <= 12 && sentence.charAt(i) === '\u6708') {
+          nu.en = MONTHS[num.value - 1];
+          nu.kind = 'month';
+          units.push({ raw: '\u6708', en: '', kind: 'classifier', known: true, drop: true });
+          i++;
+        } else {
+          var cls = matchClassifier(sentence, i);
+          if (cls) {
+            // 四位年份 + 年 → 直接保留年份数字；日 → 序数词
+            if (cls.raw === '\u5e74' && num.value >= 1000 && num.value <= 2999) {
+              units.push({ raw: cls.raw, en: '', kind: 'classifier', known: true, drop: true });
+            } else if (cls.raw === '\u65e5' && num.value >= 1 && num.value <= 31) {
+              nu.en = ordinal(num.value);
+              units.push({ raw: cls.raw, en: '', kind: 'classifier', known: true, drop: true });
+            } else {
+              units.push({ raw: cls.raw, en: cls.en, kind: 'classifier', known: true });
+            }
+            i += cls.len;
+          }
+        }
+        continue;
+      }
+      if (isAsciiRun(c)) {
+        j = i + 1;
+        while (j < n && isAsciiRun(sentence.charAt(j))) j++;
+        var latin = sentence.slice(i, j);
+        units.push({ raw: latin, en: latin, kind: 'latin', known: true });
+        i = j;
+        continue;
+      }
+      if (/[A-Za-z0-9\u4e00-\u9fff]/.test(c) === false) {
+        units.push({ raw: c, en: c, kind: 'punct', known: true });
+        i++;
+        continue;
+      }
+      found = null;
+      for (len = Math.min(MAX_KEY_LEN, n - i); len >= 1; len--) {
+        var key = sentence.substr(i, len);
+        if (has(BY_LEN[len], key)) { found = BY_LEN[len][key]; break; }
+      }
+      if (found) {
+        units.push({
+          raw: sentence.substr(i, len), en: found.en, kind: found.kind,
+          entry: found, known: true
+        });
+        i += len;
+        continue;
+      }
+      units.push({ raw: c, en: '', kind: 'unknown', known: false });
+      i++;
+    }
+    var merged = [];
+    for (k = 0; k < units.length; k++) {
+      var u = units[k];
+      if (u.kind === 'unknown' && merged.length && merged[merged.length - 1].kind === 'unknown') {
+        merged[merged.length - 1].raw += u.raw;
+      } else merged.push(u);
+    }
+    return merged;
+  }
+
+  function isEntry(u) {
+    return !!u && (u.kind === 'word' || u.kind === 'phrase' || u.kind === 'proper' || u.kind === 'idiom');
+  }
+  function isParticle(u, zh) {
+    return !!u && u.raw === zh && u.kind === 'word';
+  }
+  function isVerb(u) {
+    return isEntry(u) && !!u.entry && (!!u.entry.past || !!u.entry.ing);
+  }
+  function lastContentBefore(list, end) {
+    for (var i = end - 1; i >= 0; i--) {
+      var u = list[i];
+      if (u.kind === 'punct' || u.kind === 'space' || u.kind === 'classifier' || u.drop) continue;
+      if (u.kind === 'word' && has(PARTICLES, u.raw)) continue;
+      return u;
+    }
+    return null;
+  }
+  function firstContent(list, from) {
+    for (var i = (from || 0); i < list.length; i++) {
+      var u = list[i];
+      if (u.kind === 'punct' || u.kind === 'space' || u.kind === 'classifier' || u.drop) continue;
+      if (u.kind === 'word' && has(PARTICLES, u.raw)) continue;
+      return u;
+    }
+    return null;
+  }
+  function beOf(subject) {
+    return (subject && has(BE, subject.en)) ? BE[subject.en] : 'is';
+  }
+  function doOf(subject, past) {
+    if (past) return 'did';
+    return (subject && has(THIRD_SINGULAR, subject.en)) ? 'does' : 'do';
+  }
+  function drop(u) {
+    if (!u) return;
+    u.en = '';
+    u.drop = true;
+  }
+  function mkAux(en) {
+    return { raw: '', en: en, kind: 'aux', known: true, aux: true };
+  }
+
+  function thirdPerson(v) {
+    if (v === 'have') return 'has';
+    if (v === 'do') return 'does';
+    if (v === 'go') return 'goes';
+    if (/[^aeiou]y$/.test(v)) return v.slice(0, -1) + 'ies';
+    if (/(s|sh|ch|x|o)$/.test(v)) return v + 'es';
+    return v + 's';
+  }
+
+  var TIME_ZH = {
+    '\u4eca\u5929': 1, '\u660e\u5929': 1, '\u6628\u5929': 1, '\u540e\u5929': 1,
+    '\u4eca\u5e74': 1, '\u660e\u5e74': 1, '\u53bb\u5e74': 1, '\u73b0\u5728': 1,
+    '\u4e0a\u5348': 1, '\u4e0b\u5348': 1, '\u665a\u4e0a': 1, '\u4e0a\u5468': 1,
+    '\u4e0b\u5468': 1, '\u6bcf\u5929': 1, '\u5468\u672b': 1
+  };
+  var DEGREE_ZH = {
+    '\u5f88': 1, '\u975e\u5e38': 1, '\u592a': 1, '\u6700': 1, '\u6bd4\u8f83': 1,
+    '\u6709\u70b9': 1, '\u7279\u522b': 1, '\u66f4': 1, '\u771f': 1, '\u633a': 1
+  };
+  var GERUND_HEADS = { 'like': 1, 'love': 1, 'enjoy': 1, 'prefer': 1, 'finish': 1, 'avoid': 1, 'mind': 1 };
+  var INFINITIVE_HEADS = { 'want': 1, 'hope': 1, 'decide': 1, 'plan': 1, 'would like': 1 };
+  var SPEECH_ZH = { '\u8bf4': 1, '\u95ee': 1, '\u7b54': 1, '\u8bb2': 1, '\u558a': 1, '\u8bf4\u9053': 1, '\u5199\u9053': 1 };
+  var GREETING_EN = { 'Hello': 1, 'Hi': 1, 'Good morning': 1, 'Good afternoon': 1, 'Good evening': 1 };
+  var PREDICATE_EN = {
+    'go': 1, 'do': 1, 'make': 1, 'take': 1, 'have': 1, 'come': 1, 'get': 1,
+    'let': 1, "let's": 1, 'say': 1, 'speak': 1, 'write': 1, 'read': 1,
+    'eat': 1, 'drink': 1, 'work': 1, 'live': 1, 'study': 1, 'play': 1,
+    'help': 1, 'like': 1, 'love': 1, 'want': 1, 'need': 1, 'hope': 1,
+    'think': 1, 'know': 1, 'see': 1, 'look': 1, 'listen': 1, 'use': 1,
+    'open': 1, 'close': 1, 'buy': 1, 'sell': 1, 'give': 1, 'find': 1,
+    'learn': 1, 'teach': 1, 'start': 1, 'stop': 1, 'wait': 1, 'search': 1,
+    'travel': 1, 'visit': 1, 'build': 1, 'change': 1, 'is': 1, 'are': 1,
+    'am': 1, 'was': 1, 'were': 1, 'can': 1, 'will': 1, 'should': 1,
+    'must': 1, 'please': 1, 'thank': 1, 'excuse': 1, 'goes': 1, 'works': 1
+  };
+  function isPredicateUnit(u) {
+    if (!u || u.drop) return false;
+    if (u.aux || isVerb(u)) return true;
+    if (!isEntry(u)) return false;
+    var w = u.en.split(' ')[0].toLowerCase();
+    return has(PREDICATE_EN, w);
+  }
+  var CLAUSE_END = { ', ': 1, '; ': 1, '. ': 1, '! ': 1, '? ': 1 };
+
+  function clauseRanges(units) {
+    var out = [], start = 0, i;
+    for (i = 0; i < units.length; i++) {
+      if (units[i].kind === 'punct' && (units[i].en === ', ' || units[i].en === '; ')) {
+        out.push([start, i]);
+        start = i + 1;
+      }
+    }
+    out.push([start, units.length]);
+    return out;
+  }
+  function clauseHasPredicate(units, s, e) {
+    for (var i = s; i < e; i++) {
+      if (units[i].aux || isVerb(units[i])) return true;
+    }
+    return false;
+  }
+  function clauseFirstContent(units, s, e) {
+    for (var i = s; i < e; i++) {
+      if (units[i].kind === 'punct' || units[i].kind === 'space' || units[i].drop) continue;
+      if (units[i].kind === 'word' && has(PARTICLES, units[i].raw)) continue;
+      return units[i];
+    }
+    return null;
+  }
+  function clauseLastContentIndex(units, s, e) {
+    for (var i = e - 1; i >= s; i--) {
+      if (units[i].kind === 'punct' || units[i].kind === 'space' || units[i].drop) continue;
+      if (units[i].kind === 'word' && has(PARTICLES, units[i].raw)) continue;
+      return i;
+    }
+    return -1;
+  }
+
+  /* 年月日 → Month D, YYYY */
+  function passDateAssembly(units) {
+    var ranges = clauseRanges(units), k, s, e, mi, yi, di, year, day, month, start, end, replacement;
+    for (k = 0; k < ranges.length; k++) {
+      s = ranges[k][0]; e = ranges[k][1];
+      for (mi = s; mi < e; mi++) if (units[mi].kind === 'month') break;
+      if (mi >= e) continue;
+      month = units[mi];
+      yi = mi - 1;
+      while (yi >= s && (units[yi].drop || units[yi].kind === 'classifier')) yi--;
+      di = mi + 1;
+      while (di < e && (units[di].drop || units[di].kind === 'classifier')) di++;
+      if (yi < s || di >= e) continue;
+      year = units[yi]; day = units[di];
+      if (year.kind !== 'num' || year.value < 1900 || year.value > 2999) continue;
+      if (day.kind !== 'num' || day.value < 1 || day.value > 31) continue;
+      start = Math.min(yi, mi); end = Math.max(di, mi);
+      replacement = [
+        month,
+        { raw: '', en: String(day.value), kind: 'num', known: true },
+        { raw: '', en: ', ', kind: 'punct', known: true },
+        { raw: '', en: String(year.value), kind: 'num', known: true }
+      ];
+      units.splice.apply(units, [start, end - start + 1].concat(replacement));
+      return;
+    }
+  }
+
+  /* 句首时间状语后置：今天天气很好 → The weather is very good today. */
+  function passTimePostpone(units) {
+    var ranges = clauseRanges(units), k, s, e, ti, last, t, before, i, cnt = 0;
+    for (k = 0; k < ranges.length; k++) {
+      s = ranges[k][0]; e = ranges[k][1];
+      ti = -1; cnt = 0;
+      for (i = s; i < e; i++) {
+        if (units[i].kind === 'punct' || units[i].kind === 'space' || units[i].drop) continue;
+        if (ti < 0 && units[i].kind === 'phrase' && has(TIME_ZH, units[i].raw)) ti = i;
+        cnt++;
+      }
+      if (ti < 0 || cnt < 4) continue;
+      last = clauseLastContentIndex(units, s, e);
+      if (last < 0 || last === ti) continue;
+      t = units.splice(ti, 1)[0];
+      if (last > ti) last--;
+      units.splice(last + 1, 0, t);
+    }
+  }
+
+  /* 地点状语后置：张三在上海工作 → Zhang San works in Shanghai. */
+  function passLocationPostpone(units) {
+    var ranges = clauseRanges(units), k, s, e, i, j, placeEnd, vIdx, place, zai;
+    for (k = 0; k < ranges.length; k++) {
+      s = ranges[k][0]; e = ranges[k][1];
+      for (i = s; i < e; i++) {
+        if (!isParticle(units[i], '\u5728')) continue;
+        j = i + 1;
+        while (j < e && (units[j].kind === 'space' || units[j].drop)) j++;
+        placeEnd = -1;
+        if (j < e && (units[j].kind === 'proper' || isEntry(units[j]))) placeEnd = j;
+        if (placeEnd < 0) continue;
+        vIdx = -1;
+        for (var m = placeEnd + 1; m < e; m++) {
+          if (isVerb(units[m]) || (isEntry(units[m]) && units[m].entry && units[m].entry.past)) { vIdx = m; break; }
+          if (units[m].kind === 'punct' && units[m].en === ', ') break;
+        }
+        if (vIdx < 0) continue;
+        zai = units[i];
+        place = units[placeEnd];
+        units.splice(i, placeEnd - i + 1);
+        vIdx -= (placeEnd - i + 1);
+        units.splice(vIdx + 1, 0, zai, place);
+        break;
+      }
+    }
+  }
+
+  /* like / enjoy / want + 并列动名词或不定式 */
+  function passVerbalComplement(units) {
+    var ranges = clauseRanges(units), k, s, e, i, j, head, u, ing;
+    for (k = 0; k < ranges.length; k++) {
+      s = ranges[k][0]; e = ranges[k][1];
+      head = null;
+      for (i = s; i < e; i++) {
+        if (isEntry(units[i]) && (has(GERUND_HEADS, units[i].en) || has(INFINITIVE_HEADS, units[i].en))) {
+          head = units[i]; break;
+        }
+      }
+      if (!head) continue;
+      for (j = i + 1; j < e; j++) {
+        u = units[j];
+        if (u.kind === 'punct' || u.kind === 'space' || u.drop) continue;
+        if (!isEntry(u) || !u.entry || !u.entry.ing) continue;
+        if (has(GERUND_HEADS, head.en)) {
+          ing = u.entry.ing;
+          if (ing === u.en || ing === u.entry.en) u.en = ing;
+          else u.en = ing;
+          u.gerund = true;
+        } else {
+          if (u.en.indexOf('to ') !== 0) u.en = 'to ' + u.entry.en;
+          u.infinitive = true;
+        }
+      }
+    }
+  }
+
+  /* 呼格：Hello, the world! → Hello, world! */
+  function passVocative(units) {
+    var first = clauseFirstContent(units, 0, units.length);
+    var i = units.indexOf(first);
+    if (!first || !has(GREETING_EN, first.en)) return;
+    for (var j = i + 1; j < units.length; j++) {
+      if (units[j].kind === 'punct' || units[j].kind === 'space') continue;
+      if (units[j].en && units[j].en.indexOf('the ') === 0) { units[j].en = units[j].en.slice(4); return; }
+      if (units[j].en) return;
+    }
+  }
+
+  /* 言语动词后的冒号改逗号，句号移入引号内 */
+  function passSpeechQuote(units) {
+    var i, prev, next, quoteOpen = -1, quoteClose = -1;
+    for (i = 0; i < units.length; i++) {
+      if (units[i].kind !== 'punct') continue;
+      if (units[i].en === ': ') {
+        prev = lastContentBefore(units, i);
+        next = units[i + 1];
+        if (prev && SPEECH_ZH[prev.raw] && next && next.raw === '"') units[i].en = ', ';
+      }
+      if (units[i].raw === '"') {
+        if (quoteOpen < 0) quoteOpen = i;
+        else if (quoteClose < 0) quoteClose = i;
+      }
+    }
+    if (quoteClose > quoteOpen && quoteClose + 1 < units.length) {
+      var after = units[quoteClose + 1];
+      if (after && after.kind === 'punct' && (after.raw === '\u3002' || after.raw === '.')) {
+        var last = lastContentBefore(units, quoteClose);
+        if (last && !/[.!?]$/.test(last.en)) last.en += '.';
+        drop(after);
+      }
+    }
+  }
+
+  /* 形容词谓语补 be 动词：天气很好 → The weather is very good */
+  function passCopulaAdjective(units) {
+    var ranges = clauseRanges(units), k, s, e, i, subjIdx, degIdx, subj;
+    for (k = 0; k < ranges.length; k++) {
+      s = ranges[k][0]; e = ranges[k][1];
+      var hasBe = false;
+      for (i = s; i < e; i++) if (units[i].aux && /^(am|is|are|was|were)$/.test(units[i].en)) hasBe = true;
+      if (hasBe) continue;
+      subjIdx = -1; degIdx = -1;
+      for (i = s; i < e; i++) {
+        var u = units[i];
+        if (u.kind === 'punct' || u.kind === 'space' || u.drop || (u.kind === 'word' && has(PARTICLES, u.raw))) continue;
+        if (subjIdx < 0) { subjIdx = i; continue; }
+        if (has(DEGREE_ZH, u.raw)) { degIdx = i; break; }
+        if (isVerb(u)) break;
+      }
+      if (subjIdx < 0 || degIdx < 0) continue;
+      subj = units[subjIdx];
+      if (subj.entry && subj.entry.article === 'the' && subj.en.indexOf('the ') !== 0) subj.en = 'the ' + subj.en;
+      units.splice(degIdx, 0, mkAux(beOf(subj)));
+      break;
+    }
+  }
+
+  /* 并列独立分句逗号改句号 */
+  function passClausePunct(units) {
+    var ranges = clauseRanges(units), k, s, e, leftHas, rightStart, rightV, i, comma;
+    for (k = 0; k < ranges.length - 1; k++) {
+      comma = units[ranges[k][1]];
+      if (!comma || comma.en !== ', ') continue;
+      leftHas = clauseHasPredicate(units, ranges[k][0], ranges[k][1]);
+      s = ranges[k + 1][0]; e = ranges[k + 1][1];
+      rightStart = clauseFirstContent(units, s, e);
+      if (!leftHas || !rightStart) continue;
+      if (!(rightStart.kind === 'word' && has(DICT.POSSESSIVE, rightStart.raw)) &&
+          rightStart.kind !== 'proper' && rightStart.en !== "Let's") continue;
+      rightV = false;
+      for (i = s; i < e; i++) if (isPredicateUnit(units[i])) { rightV = true; break; }
+      if (!rightV) continue;
+      comma.en = '. ';
+      comma.sentenceBreak = true;
+    }
+  }
+
+  function applyGrammar(units, flags) {
+    var i, u, next, prev, subj, comp, be, body, term, whIdx, auxIdx, subjIdx, auxEn, rest;
+
+    /* 0) 句法预处理：日期、时间/地点状语位置、动名词搭配、呼格、引号 */
+    passDateAssembly(units);
+    passTimePostpone(units);
+    passLocationPostpone(units);
+    passVerbalComplement(units);
+    passVocative(units);
+    passSpeechQuote(units);
+
+    /* 1) 所有格与结构助词（含跨修饰语的名词所有格，如「中国最重要的节日」） */
+    for (i = 0; i < units.length; i++) {
+      u = units[i];
+      if (!isParticle(u, '\u7684')) continue;
+      prev = lastContentBefore(units, i);
+      if (prev && has(DICT.POSSESSIVE, prev.raw) && prev.kind === 'word') {
+        prev.en = DICT.POSSESSIVE[prev.raw];
+        prev.possessive = true;
+        drop(u);
+      } else if (prev && prev.kind === 'proper') {
+        prev.en += "'s";
+        drop(u);
+      } else {
+        var owner = null, steps = 0;
+        for (var j = i - 1; j >= 0 && steps < 5; j--) {
+          var cand = units[j];
+          if (cand.kind === 'punct' || cand.kind === 'space' || cand.drop ||
+              (cand.kind === 'word' && has(PARTICLES, cand.raw))) continue;
+          if (isVerb(cand)) break;
+          if (cand.kind === 'proper' || (cand.kind === 'word' && has(DICT.POSSESSIVE, cand.raw))) {
+            owner = cand; break;
+          }
+          steps++;
+        }
+        if (owner) {
+          if (has(DICT.POSSESSIVE, owner.raw) && owner.kind === 'word') {
+            owner.en = DICT.POSSESSIVE[owner.raw];
+            owner.possessive = true;
+          } else owner.en += "'s";
+          drop(u);
+        } else if (i + 1 < units.length && isEntry(units[i + 1])) {
+          drop(u);
+        }
+      }
+    }
+    for (i = 0; i < units.length; i++) {
+      u = units[i];
+      if (u.kind === 'word' && has(PARTICLES, u.raw)) {
+        if (u.raw === '\u4e86') flags.hasLe = true;
+        if (u.raw === '\u5417') flags.qMa = true;
+        if (u.raw === '\u5462') flags.qNe = true;
+        if (u.raw === '\u5427') flags.qBa = true;
+        drop(u);
+      }
+    }
+    if (flags.qMa || flags.qNe) flags.q = true;
+
+    /* 2) 数量 + 量词 + 复数 */
+    for (i = 0; i < units.length - 2; i++) {
+      var nu = units[i], cl = units[i + 1], head = units[i + 2];
+      if (nu.kind !== 'num' || cl.kind !== 'classifier' || cl.drop) continue;
+      if (head.kind === 'unknown') continue;
+      if (cl.en && has(CONTAINERS, cl.en)) {
+        if (nu.value === 1) { cl.en = 'a ' + cl.en; drop(nu); }
+        else cl.en = CONTAINERS[cl.en];
+      } else if (!cl.en && head.entry && head.entry.plural && nu.value > 1) {
+        head.en = head.entry.plural;
+      }
+    }
+
+    /* 3) 系动词「是 / 不是」 */
+    for (i = 0; i < units.length; i++) {
+      u = units[i];
+      if (!((u.kind === 'word' && u.raw === '\u662f') || (u.kind === 'phrase' && u.raw === '\u4e0d\u662f'))) continue;
+      subj = firstContent(units.slice(0, i));
+      be = beOf(subj);
+      if (u.raw === '\u4e0d\u662f') be += ' not';
+      u.en = be;
+      u.aux = true;
+      comp = firstContent(units, i + 1);
+      if (comp && comp.entry && comp.entry.article && !comp.possessive) {
+        var art = comp.entry.article;
+        if (art === 'a' || art === 'an') {
+          art = /^[aeiou]/i.test(comp.en) ? 'an' : 'a';
+        }
+        comp.en = art + ' ' + comp.en;
+      }
+      break;
+    }
+    passCopulaAdjective(units);
+
+    /* 4) 否定：不 / 没 / 没有 / 别 + 动词 */
+    for (i = 0; i < units.length - 1; i++) {
+      u = units[i];
+      next = units[i + 1];
+      if (u.kind !== 'word' || (u.raw !== '\u4e0d' && u.raw !== '\u6ca1' &&
+          u.raw !== '\u6ca1\u6709' && u.raw !== '\u522b')) continue;
+      if (!isEntry(next) || next.raw === '\u662f') continue;
+      var neg = (u.raw === '\u6ca1' || u.raw === '\u6ca1\u6709' || flags.hasLe) ? 'did not' : 'do not';
+      if (next.raw === '\u6709') { neg = 'do not'; next.en = 'have'; }
+      u.en = neg;
+      u.aux = true;
+      flags.negated = true;
+      if (next.entry && next.entry.past && neg === 'did not') next.en = next.entry.en;
+    }
+    for (i = 0; i < units.length; i++) {
+      if (isParticle(units[i], '\u6ca1\u6709') && !units[i].drop) {
+        next = units[i + 1];
+        if (next && next.raw === '\u6709') { drop(units[i]); continue; }
+        units[i].en = 'do not have';
+      }
+    }
+
+    /* 5) 进行时：正在 / 在 + 动词 */
+    for (i = 0; i < units.length - 1; i++) {
+      u = units[i];
+      next = units[i + 1];
+      if (!((u.raw === '\u6b63\u5728' && u.kind === 'phrase') || isParticle(u, '\u5728'))) continue;
+      if (!isVerb(next) || !next.entry.ing) continue;
+      subj = firstContent(units.slice(0, i));
+      u.en = beOf(subj);
+      u.aux = true;
+      next.en = next.entry.ing;
+      flags.progressive = true;
+      break;
+    }
+
+    /* 6) 过去：了 / 已经 + 动词（无否定、无情态时） */
+    if (flags.hasLe || has(flags, 'already')) {
+      for (i = 0; i < units.length; i++) {
+        u = units[i];
+        if (!isVerb(u) || !u.entry.past) continue;
+        prev = units[i - 1];
+        if (prev && (prev.aux || prev.en === 'to' || prev.en === 'Please')) continue;
+        if (flags.negated) continue;
+        u.en = u.entry.past;
+        break;
+      }
+    }
+
+    /* 6b) 第三人称单数一般现在时（-s） */
+    subj = firstContent(units);
+    if ((subj && has(THIRD_SINGULAR, subj.en)) || (subj && subj.kind === 'proper')) {
+      for (i = 0; i < units.length; i++) {
+        u = units[i];
+        if (!isVerb(u) || !u.entry.past) continue;
+        prev = units[i - 1];
+        if (prev && (prev.aux || prev.en === 'to' || prev.en === 'Please')) continue;
+        if (flags.negated || flags.hasLe || flags.progressive || flags.q) continue;
+        if (u.en !== u.entry.en) continue;
+        u.en = thirdPerson(u.en);
+        break;
+      }
+    }
+
+    /* 7) 吧 / 呢 语气句型 */
+    if (flags.qBa) {
+      var hasWe = false;
+      for (i = 0; i < units.length; i++) if (units[i].raw === '\u6211\u4eec') { hasWe = true; break; }
+      if (hasWe) {
+        for (i = 0; i < units.length; i++) if (units[i].raw === '\u6211\u4eec') { units[i].en = "Let's"; break; }
+        flags.q = false;
+        flags.letUs = true;
+      } else {
+        flags.q = true;
+      }
+    }
+    var hasCommaNe = false;
+    for (i = 0; i < units.length; i++) {
+      if (units[i].kind === 'punct' && (units[i].en === ', ' || units[i].en === '; ')) hasCommaNe = true;
+    }
+    if (flags.qNe && !hasCommaNe) {
+      // 「你呢？」→ What about you?
+      var bodyNe = [], termNe = null;
+      for (i = 0; i < units.length; i++) {
+        u = units[i];
+        if (u.drop || u.kind === 'space') continue;
+        if (u.kind === 'punct') { termNe = u; continue; }
+        bodyNe.push(u);
+      }
+      if (bodyNe.length <= 3) {
+        flags.q = true;
+        units = [mkAux('What about')].concat(bodyNe, termNe ? [termNe] : []);
+      } else flags.q = true;
+    }
+
+    /* 8) 疑问句语序调整（只处理末个分句，且无未覆盖片段，避免臆造语序） */
+    if (flags.q && !flags.negated && !flags.progressive) {
+      var splitAt = -1;
+      for (i = 0; i < units.length; i++) {
+        if (units[i].kind === 'punct' && (units[i].en === ', ' || units[i].en === '; ')) splitAt = i;
+      }
+      var prefix = splitAt >= 0 ? units.slice(0, splitAt + 1) : [];
+      var clause = splitAt >= 0 ? units.slice(splitAt + 1) : units;
+      body = [];
+      term = null;
+      var hasUnknown = false;
+      for (i = 0; i < clause.length; i++) {
+        u = clause[i];
+        if (u.drop || u.kind === 'space') continue;
+        if (u.kind === 'punct') { term = u; continue; }
+        if (u.kind === 'unknown') hasUnknown = true;
+        body.push(u);
+      }
+      if (!hasUnknown && body.length >= 2) {
+        whIdx = -1;
+        for (i = 0; i < body.length; i++) {
+          if (has(WH_VALUES, body[i].en)) { whIdx = i; break; }
+        }
+        auxIdx = -1;
+        auxEn = '';
+        for (i = 0; i < body.length; i++) {
+          if (body[i].aux && /^(am|is|are|was|were)$/.test(body[i].en)) { auxIdx = i; auxEn = body[i].en; break; }
+        }
+        if (auxIdx < 0) {
+          for (i = 0; i < body.length; i++) {
+            if (has(DICT.MODALS, body[i].raw) && (body[i].en === 'can' || body[i].en === 'should' || body[i].en === 'must')) {
+              auxIdx = i; auxEn = body[i].en; break;
+            }
+          }
+        }
+        subjIdx = firstContentIndex(body, whIdx === 0 ? 1 : 0);
+        if (subjIdx < 0) subjIdx = 0;
+        subj = body[subjIdx];
+        if (whIdx >= 0) {
+          // Wh 前置：Where is Beijing? / Do you like coffee?
+          if (auxIdx < 0 && body[whIdx].en === 'where') {
+            for (i = 0; i < body.length; i++) {
+              if (isParticle(body[i], '\u5728')) { body[i] = mkAux(beOf(subj)); auxIdx = i; auxEn = body[i].en; break; }
+            }
+          }
+          if (auxIdx < 0) {
+            auxEn = doOf(subj, flags.hasLe);
+            var mainVerb = null;
+            for (i = 0; i < body.length; i++) {
+              if (i !== whIdx && isVerb(body[i]) && body[i].entry && body[i].entry.past) { mainVerb = body[i]; break; }
+            }
+            if (mainVerb) mainVerb.en = mainVerb.entry.en;
+          }
+          rest = [];
+          for (i = 0; i < body.length; i++) {
+            if (i === whIdx || i === auxIdx || i === subjIdx) continue;
+            rest.push(body[i]);
+          }
+          var whHead = [body[whIdx], mkAux(auxEn), body[subjIdx]];
+          if (auxIdx >= 0 && body[subjIdx] === body[auxIdx]) whHead = [body[whIdx], mkAux(auxEn)];
+          clause = whHead.concat(rest, term ? [term] : []);
+        } else if (flags.qMa) {
+          // 「……吗？」→ Be/Do + 主语 + 谓语?
+          if (auxIdx < 0) {
+            auxEn = doOf(subj, flags.hasLe);
+            var mv = null;
+            for (i = 0; i < body.length; i++) {
+              if (i !== subjIdx && isVerb(body[i]) && body[i].entry && body[i].entry.past) { mv = body[i]; break; }
+            }
+            if (mv) mv.en = mv.entry.en;
+          }
+          rest = [];
+          for (i = 0; i < body.length; i++) {
+            if (i === auxIdx || i === subjIdx) continue;
+            rest.push(body[i]);
+          }
+          clause = [mkAux(auxEn), body[subjIdx]].concat(rest, term ? [term] : []);
+        }
+      }
+      units = prefix.concat(clause);
+    }
+    passClausePunct(units);
+    return units;
+  }
+
+  function firstContentIndex(list, from) {
+    for (var i = (from || 0); i < list.length; i++) {
+      var u = list[i];
+      if (u.kind === 'punct' || u.kind === 'space' || u.kind === 'classifier' || u.drop) continue;
+      if (u.kind === 'word' && has(PARTICLES, u.raw)) continue;
+      return i;
+    }
+    return -1;
+  }
+
+  function joinUnits(units, flags) {
+    var out = '', i, t, closeP, openP, inQuote = false, afterQuote = false;
+    for (i = 0; i < units.length; i++) {
+      t = units[i].en;
+      if (!t) continue;
+      if (t === ' ') {
+        if (out && !/\s$/.test(out)) out += ' ';
+        continue;
+      }
+      if (t === '"' || t === "'") {
+        inQuote = !inQuote;
+        if (inQuote) {
+          // 开引号：保留标点后的一个空格， otherwise 紧贴前文
+          if (/[,;:]$/.test(out.replace(/\s+$/, ''))) out = out.replace(/\s+$/, '') + ' ' + t;
+          else out = out.replace(/\s+$/, '') + t;
+          afterQuote = true;
+        } else {
+          out = out.replace(/\s+$/, '') + t + ' ';
+          afterQuote = false;
+        }
+        continue;
+      }
+      closeP = /^[,.;:!?)\]}]/.test(t);
+      openP = /^[([{]/.test(t);
+      if (closeP) {
+        out = out.replace(/\s+$/, '') + t;
+        afterQuote = false;
+        continue;
+      }
+      if (openP) {
+        out += (out && !/\s$/.test(out) ? ' ' : '') + t;
+        afterQuote = false;
+        continue;
+      }
+      if (out && !/\s$/.test(out) && !afterQuote && !/[([{]$/.test(out)) out += ' ';
+      if (units[i].sentenceStart && /^[a-z]/.test(t)) t = t.charAt(0).toUpperCase() + t.slice(1);
+      out += t;
+      afterQuote = false;
+    }
+    out = out.replace(/\s+([,.;:!?)\]])/g, '$1')
+      .replace(/\(\s+/g, '(').replace(/\s+\(/g, ' (')
+      .replace(/\s{2,}/g, ' ').trim();
+    out = out.replace(/\.\.\./g, '...');
+    if (!out) return '';
+    // 句首大写（含引号后首字母）
+    out = out.replace(/^["']?[a-z]/, function (m) { return m.toUpperCase(); });
+    var last = out.charAt(out.length - 1);
+    if (out.slice(-3) !== '...' && ',.;:!?)"'.indexOf(last) === -1) {
+      out += flags.q ? '?' : (flags.exclaim ? '!' : '.');
+    } else if (flags.q && last === '.') {
+      out = out.slice(0, -1) + '?';
+    } else if (flags.exclaim && last === '.' && !flags.q) {
+      out = out.slice(0, -1) + '!';
+    }
+    return out;
+  }
+
+  function splitSentences(line) {
+    var out = [], buf = '', i, c;
+    for (i = 0; i < line.length; i++) {
+      c = line.charAt(i);
+      buf += c;
+      if (isSentenceEnd(c)) {
+        var nxt = line.charAt(i + 1);
+        if (nxt === '"' || nxt === '\u201d' || nxt === '\u300d' || nxt === '\u300f') {
+          buf += nxt;
+          i++;
+        }
+        out.push(buf);
+        buf = '';
+      }
+    }
+    if (buf) out.push(buf);
+    return out;
+  }
+
+  function translateSentence(raw) {
+    var flags = { exclaim: /[\uff01!]/.test(raw), q: /[\uff1f?]/.test(raw) };
+    var units = tokenize(raw);
+    units = applyGrammar(units, flags);
+    var uncovered = [], seenU = {};
+    var covered = 0, total = 0, i, u;
+    for (i = 0; i < units.length; i++) {
+      u = units[i];
+      if (!has(MEANINGFUL_KINDS, u.kind) || u.drop) continue;
+      total++;
+      if (u.known === false) {
+        u.en = u.raw; // 译文正文保留原词，不臆造、不插入标注
+        if (!has(seenU, u.raw)) { seenU[u.raw] = 1; uncovered.push(u.raw); }
+      } else covered++;
+    }
+    return { text: joinUnits(units, flags), covered: covered, total: total, uncovered: uncovered };
+  }
+
+  function countChars(text) {
+    return text.replace(/\s/g, '').length;
+  }
+
+  function translate(text) {
+    var src = String(text == null ? '' : text).replace(/\r\n?/g, '\n');
+    var len = countChars(src);
+    var result = {
+      text: '', coverage: 0, covered: 0, total: 0, uncovered: [],
+      error: '', empty: false, tooLong: false, maxChars: MAX_CHARS
+    };
+    if (!src.replace(/\s/g, '')) {
+      result.empty = true;
+      result.error = '\u8bf7\u8f93\u5165\u8981\u7ffb\u8bd1\u7684\u4e2d\u6587\u6587\u672c';
+      return result;
+    }
+    if (len > MAX_CHARS) {
+      result.tooLong = true;
+      result.error = '\u6587\u672c\u8fc7\u957f\uff0c\u8bf7\u63a7\u5236\u5728 ' + MAX_CHARS + ' \u5b57\u4ee5\u5185';
+      return result;
+    }
+    var lines = src.split('\n'), outLines = [], seenU = {};
+    var covered = 0, total = 0, uncovered = [];
+    for (var li = 0; li < lines.length; li++) {
+      var chunks = splitSentences(lines[li]), rendered = [];
+      for (var ci = 0; ci < chunks.length; ci++) {
+        var r = translateSentence(chunks[ci]);
+        if (r.text) rendered.push(r.text);
+        covered += r.covered;
+        total += r.total;
+        for (var ui = 0; ui < r.uncovered.length; ui++) {
+          var frag = r.uncovered[ui];
+          if (!has(seenU, frag)) { seenU[frag] = 1; uncovered.push(frag); }
+        }
+      }
+      outLines.push(rendered.join(' '));
+    }
+    result.text = outLines.join('\n');
+    result.covered = covered;
+    result.total = total;
+    result.uncovered = uncovered;
+    result.coverage = total > 0 ? Math.round((covered / total) * 100) : 0;
+    if (covered === 0) {
+      result.error = '\u672c\u5730\u8bcd\u5e93\u672a\u8986\u76d6\u53ef\u8bfb\u5185\u5bb9\uff0c\u8bf7\u7f29\u77ed\u6216\u6539\u5199\u6587\u672c';
+    }
+    return result;
+  }
+
+  function dictStats() {
+    var stats = {}, groups = ['PHRASES', 'PROPER', 'IDIOMS', 'WORDS'];
+    for (var i = 0; i < groups.length; i++) {
+      var n = 0;
+      for (var k in DICT[groups[i]]) if (has(DICT[groups[i]], k)) n++;
+      stats[groups[i]] = n;
+    }
+    return stats;
+  }
+
+  window.__WQ_TRANSLATE__ = {
+    MAX_CHARS: MAX_CHARS,
+    translate: translate,
+    countChars: countChars,
+    dictStats: dictStats,
+    debug: function (s) {
+      var f = { exclaim: /[\uff01!]/.test(s) };
+      var units = applyGrammar(tokenize(s), f);
+      return { flags: f, units: units.map(function (u) {
+        return { raw: u.raw, en: u.en, kind: u.kind, aux: !!u.aux, drop: !!u.drop };
+      }) };
+    }
+  };
+})();
+
+</script>
+<script>
+/*!
+ * translate-engine-enzh.js —— WordQuery 英→中离线引擎（ES5，零网络请求）
+ *
+ * 设计原则：
+ *   1. 不重复内嵌大词典：通过 lookup(word) 回调复用页面已有的 30,000 / 770,611 词内嵌词库。
+ *   2. 内置轻量短语、功能词、专名反查表（来自 translate-dict.js），保证无词库时也能基础工作。
+ *   3. 未覆盖英文单词保留原文，不臆造中文；覆盖清单与提示交给 UI 展示。
+ *
+ * 依赖：window.__WQ_TRANSLATE_DICT__、window.__WQ_TRANSLATE__（translateZhEn / MAX_CHARS）
+ */
+(function () {
+  'use strict';
+
+  var DICT = window.__WQ_TRANSLATE_DICT__;
+  var ENGINE = window.__WQ_TRANSLATE__;
+  if (!DICT || !ENGINE) return;
+
+  var EN_WORDS = DICT.EN_WORDS || {};
+  var EN_PHRASES = DICT.EN_PHRASES || {};
+  var MAX_CHARS = ENGINE.MAX_CHARS || 2000;
+  var EN_PUNCT = {
+    ',': '\uff0c', '.': '\u3002', '?': '\uff1f', '!': '\uff01',
+    ':': '\uff1a', ';': '\uff1b', '(': '\uff08', ')': '\uff09',
+    '[': '\uff3b', ']': '\uff3d', '-': '-', '\u2014': '\u2014',
+    '/': '/', '+': '+', '&': '&', '%': '%', '@': '@'
+  };
+  var ADJ_ZH = {
+    '\u597d': 1, '\u574f': 1, '\u5927': 1, '\u5c0f': 1, '\u5f88\u68d2': 1,
+    '\u5f00\u5fc3': 1, '\u6f02\u4eae': 1, '\u91cd\u8981': 1,
+    '\u6709\u8da3': 1, '\u4e30\u5bcc': 1, '\u5feb': 1, '\u6162': 1,
+    '\u65b0': 1, '\u65e7': 1, '\u7f8e\u4e3d': 1, '\u660e\u767d': 1
+  };
+  var TIME_ZH_EN = {
+    '\u4eca\u5929': 1, '\u660e\u5929': 1, '\u6628\u5929': 1, '\u73b0\u5728': 1,
+    '\u8fd9\u91cc': 1, '\u90a3\u91cc': 1, '\u4eca\u5e74': 1, '\u660e\u5e74': 1, '\u53bb\u5e74': 1
+  };
+  var DEGREE_ZH = { '\u6700': 1, '\u5f88': 1, '\u975e\u5e38': 1, '\u66f4': 1, '\u592a': 1, '\u771f\u7684': 1 };
+  var WH_EN = { 'where': '\u54ea\u91cc', 'what': '\u4ec0\u4e48', 'who': '\u8c01', 'why': '\u4e3a\u4ec0\u4e48', 'when': '\u4ec0\u4e48\u65f6\u5019', 'how': '\u600e\u4e48', 'which': '\u54ea\u4e2a' };
+  var AUX_BE = { 'am': 1, 'is': 1, 'are': 1, 'was': 1, 'were': 1, 'be': 1 };
+  var AUX_DO = { 'do': 1, 'does': 1, 'did': 1, "don't": 1, "doesn't": 1, "didn't": 1 };
+  var AUX_MODAL = { 'can': 1, 'could': 1, 'will': 1, 'would': 1, 'should': 1, 'must': 1, 'may': 1, 'might': 1 };
+  var PROPER_REV = {};
+  var PHRASE_MAP = {};
+
+  function has(obj, key) {
+    return Object.prototype.hasOwnProperty.call(obj, key);
+  }
+  function drop(u) { u.zh = ''; u.drop = true; }
+  function isCJK(c) { return c >= '\u4e00' && c <= '\u9fff'; }
+  function isContent(u) {
+    return !!u && !u.drop && u.kind !== 'punct' && u.kind !== 'space' && u.kind !== 'particle';
+  }
+  function firstContent(list, from) {
+    for (var i = (from || 0); i < list.length; i++) if (isContent(list[i])) return list[i];
+    return null;
+  }
+  function lastContentBefore(list, end) {
+    for (var i = end - 1; i >= 0; i--) if (isContent(list[i])) return list[i];
+    return null;
+  }
+
+  /* 由中文 PROPER 表反向生成专名英译表，避免重复维护大词表 */
+  (function buildMaps() {
+    var p = DICT.PROPER || {}, k, v;
+    for (k in p) {
+      if (!has(p, k)) continue;
+      v = typeof p[k] === 'string' ? p[k] : (p[k] && p[k].en);
+      if (!v) continue;
+      if (v.slice(0, 4) === 'the ') v = v.slice(4);
+      if (v.indexOf(' ') < 0 && v.length <= 2) continue; // 跳过单字姓氏等易冲突项
+      PROPER_REV[v.toLowerCase()] = { zh: k, display: v };
+    }
+    for (k in EN_PHRASES) if (has(EN_PHRASES, k)) PHRASE_MAP[k.toLowerCase()] = EN_PHRASES[k];
+    for (k in EN_WORDS) if (has(EN_WORDS, k)) {
+      if (!has(PHRASE_MAP, k.toLowerCase())) PHRASE_MAP[k.toLowerCase()] = EN_WORDS[k];
+    }
+  })();
+
+  function extractZhMeaning(entry) {
+    var t = entry && entry.exact !== undefined ? entry.exact : entry;
+    if (!t || typeof t !== 'string' && !Array.isArray(t)) return null;
+    var m = Array.isArray(t) ? t[2] : t;
+    if (typeof m !== 'string' || !m) return null;
+    var clean = m.replace(/\b(?:n|vt|vi|v|adj|adv|prep|conj|pron|int|num|art|aux|abbr|pl)\.\s*/gi, '');
+    var parts = clean.split(/[\n\r,;\uff0c\uff1b]/), out = [], i, s;
+    for (i = 0; i < parts.length; i++) {
+      s = parts[i].replace(/^\s*[a-z]+\.\s*/i, '').trim();
+      if (isCJK(s.charAt(0)) && s.length <= 14) {
+        out.push(s);
+        if (out.length >= 2) break;
+      }
+    }
+    return out.length ? out.join('\u3001') : null;
+  }
+
+  function stemCandidates(w) {
+    var out = [], base, i;
+    if (w.length > 4 && /ies$/.test(w)) out.push(w.slice(0, -3) + 'y');
+    if (w.length > 3 && /ing$/.test(w)) {
+      base = w.slice(0, -3);
+      out.push(base, base + 'e');
+      if (base.length > 2 && base.charAt(base.length - 1) === base.charAt(base.length - 2)) out.push(base.slice(0, -1));
+    }
+    if (w.length > 3 && /ed$/.test(w)) {
+      base = w.slice(0, -2);
+      out.push(base, base + 'e');
+      if (base.length > 2 && base.charAt(base.length - 1) === base.charAt(base.length - 2)) out.push(base.slice(0, -1));
+    }
+    if (w.length > 3 && /es$/.test(w)) out.push(w.slice(0, -2), w.slice(0, -1));
+    if (w.length > 2 && /s$/.test(w) && !/ss$/.test(w)) out.push(w.slice(0, -1));
+    if (w.length > 4 && /ly$/.test(w)) out.push(w.slice(0, -2));
+    for (i = out.length - 1; i >= 0; i--) if (!out[i] || out[i] === w) out.splice(i, 1);
+    return out;
+  }
+
+  function enLookup(word, lookup) {
+    var w = String(word || '').toLowerCase().replace(/^[^a-z']+|[^a-z']+$/g, '');
+    if (!w) return null;
+    if (has(EN_WORDS, w)) return EN_WORDS[w];
+    if (has(EN_PHRASES, w)) return EN_PHRASES[w];
+    if (typeof lookup === 'function') {
+      var zh, cands, i;
+      try { zh = extractZhMeaning(lookup(w)); if (zh) return zh; } catch (e) {}
+      cands = stemCandidates(w);
+      for (i = 0; i < cands.length; i++) {
+        try { zh = extractZhMeaning(lookup(cands[i])); if (zh) return zh; } catch (e2) {}
+      }
+    }
+    return null;
+  }
+
+  function tokenizeEn(sentence, lookup) {
+    var units = [], i = 0, n = sentence.length, c, j, word, low, k, span, key, pr, zh, matched, end;
+    while (i < n) {
+      c = sentence.charAt(i);
+      if (c === ' ' || c === '\t') {
+        units.push({ raw: c, zh: ' ', kind: 'space', known: true });
+        i++;
+        continue;
+      }
+      if (/[A-Za-z]/.test(c)) {
+        j = i + 1;
+        while (j < n && /[A-Za-z'\-]/.test(sentence.charAt(j))) j++;
+        word = sentence.slice(i, j);
+        units.push({ raw: word, zh: '', kind: 'word', known: false });
+        i = j;
+        continue;
+      }
+      if (/[0-9]/.test(c)) {
+        j = i + 1;
+        while (j < n && /[0-9.,%]/.test(sentence.charAt(j))) j++;
+        word = sentence.slice(i, j);
+        units.push({ raw: word, zh: word, kind: 'num', known: true });
+        i = j;
+        continue;
+      }
+      if (isCJK(c)) {
+        j = i + 1;
+        while (j < n && isCJK(sentence.charAt(j))) j++;
+        word = sentence.slice(i, j);
+        units.push({ raw: word, zh: word, kind: 'cjk', known: true });
+        i = j;
+        continue;
+      }
+      units.push({ raw: c, zh: has(EN_PUNCT, c) ? EN_PUNCT[c] : c, kind: 'punct', known: true, punct: c });
+      i++;
+    }
+    /* 短语 / 专名 / 单词匹配（最长优先，跳过空格单元） */
+    function gather(from, maxWords) {
+      var key = '', last = -1, count = 0, j, u;
+      for (j = from; j < units.length && count < maxWords; j++) {
+        u = units[j];
+        if (u.kind === 'space') continue;
+        if (u.kind !== 'word' || u.drop) break;
+        key += (count ? ' ' : '') + u.raw.toLowerCase();
+        last = j;
+        count++;
+      }
+      return { key: key, last: last, count: count };
+    }
+    for (i = 0; i < units.length; i++) {
+      if (units[i].kind !== 'word' || units[i].drop) continue;
+      matched = false;
+      if (/^[A-Z]/.test(units[i].raw)) {
+        var gp = gather(i, 4);
+        for (span = gp.count; span >= 1 && !matched; span--) {
+          var p2 = gather(i, span);
+          pr = PROPER_REV[p2.key];
+          if (pr && pr.display.charAt(0) === units[i].raw.charAt(0)) {
+            units[i].zh = pr.zh; units[i].known = true; units[i].kind = 'proper';
+            for (k = i + 1; k <= p2.last; k++) drop(units[k]);
+            matched = true;
+          }
+        }
+      }
+      if (!matched) {
+        var g = gather(i, 6);
+        for (span = g.count; span >= 1 && !matched; span--) {
+          var g2 = gather(i, span);
+          if (span > 1 && has(EN_PHRASES, g2.key)) {
+            units[i].zh = EN_PHRASES[g2.key];
+            units[i].known = true; units[i].kind = 'phrase';
+            for (k = i + 1; k <= g2.last; k++) drop(units[k]);
+            matched = true;
+          } else if (span === 1 && has(EN_WORDS, g2.key)) {
+            units[i].zh = EN_WORDS[g2.key];
+            units[i].known = true;
+            matched = true;
+          }
+        }
+      }
+      if (!matched) {
+        zh = enLookup(units[i].raw, lookup);
+        if (zh) { units[i].zh = zh; units[i].known = true; }
+        else { units[i].zh = units[i].raw; units[i].known = false; }
+      }
+    }
+    /* 引号成对转中文引号 */
+    var qOpen = false;
+    for (k = 0; k < units.length; k++) {
+      if (units[k].punct === '"') {
+        units[k].zh = qOpen ? '\u201d' : '\u201c';
+        qOpen = !qOpen;
+      } else if (units[k].punct === "'" && units[k].raw === "'") {
+        units[k].zh = '\u2018';
+      }
+    }
+    return units;
+  }
+
+  function enPassArticles(units) {
+    var i, low;
+    for (i = 0; i < units.length; i++) {
+      if (units[i].kind !== 'word' || units[i].drop) continue;
+      low = units[i].raw.toLowerCase();
+      if (low === 'a' || low === 'an' || low === 'the') drop(units[i]);
+    }
+  }
+
+  /* 名词所有格：China's → 中国 + 待补「的」标记 */
+  function enPassPossessive(units) {
+    var i, base, zh;
+    for (i = 0; i < units.length; i++) {
+      if (units[i].kind !== 'word' || units[i].drop) continue;
+      if (/'s$/i.test(units[i].raw) && !/^(let|it|that|what|there|he|she|who|where|how)'s$/i.test(units[i].raw)) {
+        base = units[i].raw.slice(0, -2);
+        zh = enLookup(base, null);
+        if (zh === null || zh === undefined) zh = units[i].zh.replace(/'s$/i, '');
+        units[i].raw = base;
+        units[i].zh = zh;
+        units[i].known = true;
+        units[i].possessive = true;
+      }
+    }
+  }
+
+  /* 形容词组 + 名词补「的」：most important festival → 最重要的节日 */
+  function enPassAdjectiveDe(units) {
+    var i, prev, cur, adjRun = 0, hasDe = false;
+    for (i = 1; i < units.length; i++) {
+      prev = units[i - 1]; cur = units[i];
+      if (!isContent(prev) || !isContent(cur)) continue;
+      if (has(DEGREE_ZH, prev.zh) || has(ADJ_ZH, prev.zh)) adjRun++;
+      else adjRun = 0;
+      if (adjRun >= 2 && !hasDe && !has(TIME_ZH_EN, cur.zh) && cur.kind !== 'num' && !/\u7684$/.test(cur.zh)) {
+        // 仅当当前内容不像动词时补「的」
+        if (cur.zh.length <= 8 && !has(WH_EN, cur.raw.toLowerCase())) {
+          units.splice(i, 0, { raw: '', zh: '\u7684', kind: 'particle', known: true });
+          i++;
+          adjRun = 0;
+          hasDe = true;
+        }
+      }
+    }
+  }
+
+  /* be 动词：形容词谓语前省略，名词谓语保留「是」 */
+  function enPassBe(units) {
+    var i, u, next, low, q = false;
+    for (i = 0; i < units.length; i++) if (units[i].punct === '?') q = true;
+    for (i = 0; i < units.length; i++) {
+      u = units[i];
+      if (u.kind !== 'word' || u.drop || !has(AUX_BE, u.raw.toLowerCase())) continue;
+      next = firstContent(units, i + 1);
+      if (!next) { drop(u); continue; }
+      if (has(ADJ_ZH, next.zh) || has(ADJ_ZH, u.zh) === false && /^(very|really|too|most|more)$/i.test(next.raw)) {
+        drop(u);
+      }
+      break;
+    }
+  }
+
+  /* 否定：do not / does not / did not + 动词 → 不 / 没有 + 动词 */
+  function enPassNegation(units) {
+    var i, u, next, low;
+    for (i = 0; i < units.length - 1; i++) {
+      u = units[i]; next = firstContent(units, i + 1);
+      if (!u || !next || u.kind !== 'word' || u.drop) continue;
+      low = u.raw.toLowerCase();
+      if (low === 'not' || low === "don't" || low === "doesn't" || low === "didn't") {
+        u.zh = low === "didn't" ? '\u6ca1\u6709' : '\u4e0d';
+        u.kind = 'particle';
+      } else if (low === 'do' || low === 'does' || low === 'did') {
+        low = next.raw.toLowerCase();
+        if (low === 'not' || low === "n't") { drop(u); }
+      }
+    }
+  }
+
+  /* 疑问语序：Where is Beijing? → 北京在哪里？ / Do you like coffee? → 你喜欢咖啡吗？ */
+  function enPassQuestion(units, flags) {
+    var i, wIdx = -1, auxIdx = -1, subjIdx = -1, aux, wh, subj, next, term = null, last;
+    var splitAt = -1, prefix, clause;
+    if (!flags.q) return units;
+    for (i = 0; i < units.length; i++) {
+      if (units[i].punct === ',') splitAt = i;
+    }
+    prefix = splitAt >= 0 ? units.slice(0, splitAt + 1) : [];
+    clause = splitAt >= 0 ? units.slice(splitAt + 1) : units;
+    for (i = 0; i < clause.length; i++) {
+      if (clause[i].punct === '?') { term = clause[i]; break; }
+    }
+    for (i = 0; i < clause.length; i++) {
+      if (clause[i].kind === 'word' && !clause[i].drop && has(WH_EN, clause[i].raw.toLowerCase())) { wIdx = i; break; }
+    }
+    for (i = 0; i < clause.length; i++) {
+      var low = clause[i].raw ? clause[i].raw.toLowerCase() : '';
+      if (clause[i].kind === 'word' && !clause[i].drop && (has(AUX_BE, low) || has(AUX_DO, low) || has(AUX_MODAL, low))) {
+        auxIdx = i; break;
+      }
+    }
+    subj = firstContent(clause, wIdx === 0 ? 1 : 0);
+    if (subj && auxIdx >= 0 && clause.indexOf(subj) === auxIdx) subj = firstContent(clause, auxIdx + 1);
+    if (!subj) return units;
+    subjIdx = clause.indexOf(subj);
+    aux = auxIdx >= 0 ? clause[auxIdx] : null;
+    wh = wIdx >= 0 ? clause[wIdx] : null;
+    if (wIdx >= 0 && wh) {
+      if (aux && has(AUX_BE, aux.raw.toLowerCase()) && wh.raw.toLowerCase() === 'where') {
+        // Where is Beijing? → 北京 + 在 + 哪里
+        clause.splice(wIdx, 1);
+        var auxAt = clause.indexOf(aux);
+        clause.splice(auxAt, 1);
+        aux.zh = '\u5728';
+        subj = firstContent(clause, 0);
+        clause.splice(clause.indexOf(subj) + 1, 0, aux, wh);
+        return prefix.concat(clause);
+      }
+      // 其他 Wh 句：把疑问词移到主语之后
+      clause.splice(wIdx, 1);
+      if (wIdx < subjIdx) subjIdx--;
+      subj = firstContent(clause, 0);
+      clause.splice(clause.indexOf(subj) + 1, 0, wh);
+      return prefix.concat(clause);
+    }
+    if (aux) {
+      var lowAux = aux.raw.toLowerCase();
+      if (has(AUX_DO, lowAux)) drop(aux);
+      else if (has(AUX_BE, lowAux) || has(AUX_MODAL, lowAux)) {
+        next = firstContent(clause, auxIdx + 1);
+        if (has(AUX_BE, lowAux) && next && has(ADJ_ZH, next.zh)) drop(aux);
+        else if (auxIdx < subjIdx) {
+          clause.splice(auxIdx, 1);
+          clause.splice(subjIdx, 0, aux);
+        }
+      }
+      last = term ? clause.indexOf(term) : clause.length;
+      clause.splice(last, 0, { raw: '', zh: '\u5417', kind: 'particle', known: true });
+    }
+    return prefix.concat(clause);
+  }
+
+  /* 时间/地点状语前置：The weather is very good today. → 今天天气很好 */
+  function enPassTimeFront(units) {
+    var ranges = [], start = 0, i, k, s, e, last, t, cnt = 0;
+    for (i = 0; i < units.length; i++) {
+      if (units[i].punct === ',') { ranges.push([start, i]); start = i + 1; }
+    }
+    ranges.push([start, units.length]);
+    for (k = 0; k < ranges.length; k++) {
+      s = ranges[k][0]; e = ranges[k][1];
+      last = -1; cnt = 0;
+      for (i = s; i < e; i++) {
+        if (units[i].kind === 'punct' || units[i].drop) continue;
+        if (has(TIME_ZH_EN, units[i].zh)) last = i;
+        cnt++;
+      }
+      if (last < 0 || cnt < 3 || last !== e - 2 && last !== e - 1) continue;
+      t = units.splice(last, 1)[0];
+      units.splice(s, 0, t);
+    }
+  }
+
+  /* Let's ... → 我们……吧 */
+  function enPassLets(units) {
+    var first = firstContent(units, 0), i, term = -1;
+    if (!first || !/^(let's|let us)$/i.test(first.raw)) return;
+    for (i = 0; i < units.length; i++) {
+      if (units[i].kind === 'punct' && (units[i].punct === '?' || units[i].punct === '!' || units[i].punct === '.')) term = i;
+    }
+    if (term < 0) term = units.length;
+    units.splice(term, 0, { raw: '', zh: '\u5427', kind: 'particle', known: true });
+  }
+
+  function enJoin(units, flags) {
+    var out = '', i, zh, prev, c;
+    for (i = 0; i < units.length; i++) {
+      zh = units[i].zh;
+      if (!zh) continue;
+      if (units[i].kind === 'punct' || units[i].kind === 'particle' || units[i].kind === 'space') {
+        if (units[i].kind !== 'space') out += zh;
+        continue;
+      }
+      if (out) {
+        prev = out.charAt(out.length - 1);
+        c = zh.charAt(0);
+        if (!isCJK(prev) && !isCJK(c) && /[A-Za-z0-9]/.test(prev) && /[A-Za-z0-9]/.test(c)) out += ' ';
+      }
+      out += zh;
+    }
+    out = out.replace(/\s+([，。？！：；）])/g, '$1').replace(/([（])\s+/g, '$1').trim();
+    if (!out) return '';
+    if (out.slice(-1) !== '\u3002' && out.slice(-1) !== '\uff01' && out.slice(-1) !== '\uff1f' &&
+        out.slice(-1) !== '\u2026' && out.slice(-1) !== '\u201d') {
+      out += flags.q ? '\uff1f' : '\u3002';
+    }
+    return out;
+  }
+
+  function splitEnSentences(line) {
+    var out = [], buf = '', i, c, nxt;
+    for (i = 0; i < line.length; i++) {
+      c = line.charAt(i);
+      buf += c;
+      if (c === '.' || c === '!' || c === '?') {
+        nxt = line.charAt(i + 1);
+        if (c === '.' && i > 0 && /[0-9]/.test(line.charAt(i - 1)) && /[0-9]/.test(nxt)) continue;
+        if (!nxt || /[\s"')\u201d\u2019]/.test(nxt)) {
+          if (nxt === '"' || nxt === '\u201d' || nxt === "'" || nxt === '\u2019') { buf += nxt; i++; }
+          out.push(buf);
+          buf = '';
+        }
+      }
+    }
+    if (buf) out.push(buf);
+    return out;
+  }
+
+  function translateEnSentence(raw, lookup) {
+    var flags = { q: /\?/.test(raw) };
+    var tokenized = tokenizeEn(raw, lookup), units = [], i;
+    for (i = 0; i < tokenized.length; i++) {
+      if (tokenized[i].kind !== 'space') units.push(tokenized[i]);
+    }
+    enPassArticles(units);
+    enPassPossessive(units);
+    enPassBe(units);
+    enPassNegation(units);
+    units = enPassQuestion(units, flags);
+    enPassLets(units);
+    enPassTimeFront(units);
+    enPassAdjectiveDe(units);
+    var uncovered = [], seenU = {}, covered = 0, total = 0, i, u;
+    for (i = 0; i < units.length; i++) {
+      u = units[i];
+      if (u.drop || !isContent(u) || u.kind === 'cjk') continue;
+      total++;
+      if (u.known === false) {
+        if (!has(seenU, u.raw)) { seenU[u.raw] = 1; uncovered.push(u.raw); }
+      } else covered++;
+    }
+    return { text: enJoin(units, flags), covered: covered, total: total, uncovered: uncovered };
+  }
+
+  function countChars(text) {
+    return String(text == null ? '' : text).replace(/\s/g, '').length;
+  }
+
+  function translateEnZh(text, lookup) {
+    var src = String(text == null ? '' : text).replace(/\r\n?/g, '\n');
+    var len = countChars(src);
+    var result = {
+      text: '', coverage: 0, covered: 0, total: 0, uncovered: [],
+      error: '', empty: false, tooLong: false, maxChars: MAX_CHARS
+    };
+    if (!src.replace(/\s/g, '')) {
+      result.empty = true;
+      result.error = '\u8bf7\u8f93\u5165\u8981\u7ffb\u8bd1\u7684\u82f1\u6587\u6587\u672c';
+      return result;
+    }
+    if (len > MAX_CHARS) {
+      result.tooLong = true;
+      result.error = '\u6587\u672c\u8fc7\u957f\uff0c\u8bf7\u63a7\u5236\u5728 ' + MAX_CHARS + ' \u5b57\u4ee5\u5185';
+      return result;
+    }
+    var lines = src.split('\n'), outLines = [], seenU = {};
+    var covered = 0, total = 0, uncovered = [];
+    for (var li = 0; li < lines.length; li++) {
+      var chunks = splitEnSentences(lines[li]), rendered = [];
+      for (var ci = 0; ci < chunks.length; ci++) {
+        var r = translateEnSentence(chunks[ci], lookup);
+        if (r.text) rendered.push(r.text);
+        covered += r.covered;
+        total += r.total;
+        for (var ui = 0; ui < r.uncovered.length; ui++) {
+          var frag = r.uncovered[ui];
+          if (!has(seenU, frag)) { seenU[frag] = 1; uncovered.push(frag); }
+        }
+      }
+      outLines.push(rendered.join(''));
+    }
+    result.text = outLines.join('\n');
+    result.covered = covered;
+    result.total = total;
+    result.uncovered = uncovered;
+    result.coverage = total > 0 ? Math.round((covered / total) * 100) : 0;
+    if (covered === 0) {
+      result.error = '\u672c\u5730\u8bcd\u5e93\u672a\u8986\u76d6\u53ef\u8bfb\u5185\u5bb9\uff0c\u8bf7\u7f29\u77ed\u6216\u6539\u5199\u6587\u672c';
+    }
+    return result;
+  }
+
+  ENGINE.translateZhEn = ENGINE.translate;
+  ENGINE.translateEnZh = translateEnZh;
+  ENGINE.translate = function (text, dir, lookup) {
+    return dir === 'en-zh' ? translateEnZh(text, lookup) : ENGINE.translateZhEn(text);
+  };
+  ENGINE.extractZhMeaning = extractZhMeaning;
+  ENGINE.debugEn = function (s, lookup) { return tokenizeEn(s, lookup); };
+  ENGINE.debugProperRev = PROPER_REV;
+  ENGINE.debugEnPass = function (s, lookup) {
+    var t = tokenizeEn(s, lookup), u = [], i;
+    for (i = 0; i < t.length; i++) if (t[i].kind !== 'space') u.push(t[i]);
+    enPassArticles(u); enPassPossessive(u); enPassBe(u); enPassNegation(u);
+    enPassQuestion(u, { q: /\?/.test(s) }); enPassLets(u); enPassAdjectiveDe(u);
+    return u;
+  };
+})();
+
+</script>
+<script>
+/*!
+ * translate-ui.js —— WordQuery 离线中英互译页交互层（主版与全量版共用，ES5，零网络请求）
+ *
+ * 依赖：window.__WQ_TRANSLATE__（translate / countChars / MAX_CHARS）
+ * 英→中优先复用页面内嵌词库 window.__wordquery.search，仅做只读查询，不改动查词状态。
+ * 只负责 DOM 与状态呈现，方便独立替换翻译引擎。
+ */
+(function () {
+  'use strict';
+
+  var engine = window.__WQ_TRANSLATE__;
+  var input = document.getElementById('translate-input');
+  var submitBtn = document.getElementById('translate-submit');
+  var clearBtn = document.getElementById('translate-clear');
+  var countEl = document.getElementById('translate-count');
+  var errorEl = document.getElementById('translate-error');
+  var resultEl = document.getElementById('translate-result');
+  var labelEl = document.getElementById('translate-label');
+  var dirZhEn = document.getElementById('translate-dir-zh-en');
+  var dirEnZh = document.getElementById('translate-dir-en-zh');
+  var swapBtn = document.getElementById('translate-swap');
+  if (!engine || !input || !submitBtn || !clearBtn || !countEl || !errorEl || !resultEl) return;
+
+  var MAX_CHARS = engine.MAX_CHARS || 2000;
+  var copyTimer = null;
+  var lastResult = null;
+  var dir = 'zh-en';
+
+  var CONF = {
+    'zh-en': {
+      label: '输入中文',
+      placeholder: '例如：你好，世界！\n今天天气很好，我们去公园吧。',
+      idleTitle: '等待输入中文',
+      idleHint: '输入中文后点击「翻译」或按 Ctrl/Cmd + Enter，译文将按原段落与换行呈现。',
+      outTitle: '英文译文',
+      empty: '请输入要翻译的中文文本'
+    },
+    'en-zh': {
+      label: '输入英文',
+      placeholder: '例如：Hello, world!\nThe weather is very good today.',
+      idleTitle: '等待输入英文',
+      idleHint: '输入英文后点击「翻译」或按 Ctrl/Cmd + Enter，译文将按原段落与换行呈现；优先复用页面内嵌词库。',
+      outTitle: '中文译文',
+      empty: '请输入要翻译的英文文本'
+    }
+  };
+
+  /* 只读桥接页面内嵌词库：主版 search 返回元组数组，全量版返回 { exact, out }。 */
+  function makeLookup() {
+    return function (word) {
+      var wq = window.__wordquery;
+      if (!wq || typeof wq.search !== 'function') return null;
+      var res, t = null, low = String(word || '').toLowerCase();
+      try { res = wq.search(word, 1); } catch (e) { return null; }
+      if (Object.prototype.toString.call(res) === '[object Array]') {
+        if (typeof res[0] === 'string') t = res;
+        else if (res.length && res[0] && typeof res[0][0] === 'string' &&
+                 String(res[0][0]).toLowerCase() === low) t = res[0];
+      } else if (res && res.exact) {
+        t = res.exact;
+      } else if (res && res.out && res.out.length && res.out[0] &&
+                 String(res.out[0][0]).toLowerCase() === low) {
+        t = res.out[0];
+      }
+      return t && typeof t[2] === 'string' ? t : null;
+    };
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function clearCopyTimer() {
+    if (copyTimer) { clearTimeout(copyTimer); copyTimer = null; }
+  }
+  window.addEventListener('beforeunload', clearCopyTimer);
+
+  function setError(msg) {
+    if (!msg) {
+      errorEl.hidden = true;
+      errorEl.textContent = '';
+      errorEl.removeAttribute('role');
+      input.setAttribute('aria-invalid', 'false');
+    } else {
+      errorEl.hidden = false;
+      errorEl.textContent = msg;
+      errorEl.setAttribute('role', 'alert');
+      input.setAttribute('aria-invalid', 'true');
+    }
+  }
+
+  function updateCount() {
+    var n = engine.countChars(input.value);
+    countEl.textContent = n + ' / ' + MAX_CHARS + ' 字';
+    if (n > MAX_CHARS) countEl.className = 'translate-count translate-count--over';
+    else countEl.className = 'translate-count';
+  }
+
+  function setDir(next) {
+    if (next !== 'zh-en' && next !== 'en-zh') return;
+    dir = next;
+    var c = CONF[dir];
+    if (labelEl) labelEl.textContent = c.label;
+    input.setAttribute('placeholder', c.placeholder);
+    if (dirZhEn) {
+      dirZhEn.setAttribute('aria-selected', dir === 'zh-en' ? 'true' : 'false');
+      if (dir === 'zh-en') dirZhEn.classList.add('app-nav__link--active');
+      else dirZhEn.classList.remove('app-nav__link--active');
+    }
+    if (dirEnZh) {
+      dirEnZh.setAttribute('aria-selected', dir === 'en-zh' ? 'true' : 'false');
+      if (dir === 'en-zh') dirEnZh.classList.add('app-nav__link--active');
+      else dirEnZh.classList.remove('app-nav__link--active');
+    }
+    if (swapBtn) swapBtn.setAttribute('aria-label', dir === 'zh-en' ? '切换为英译中' : '切换为中译英');
+  }
+
+  function showIdle() {
+    var c = CONF[dir];
+    resultEl.innerHTML =
+      '<div class="state-panel">' +
+        '<div class="state-panel__emoji" aria-hidden="true">🌐</div>' +
+        '<h2>' + esc(c.idleTitle) + '</h2>' +
+        '<p>' + esc(c.idleHint) + '</p>' +
+      '</div>';
+  }
+
+  function showError(msg) {
+    resultEl.innerHTML =
+      '<div class="state-panel state-panel--error" role="alert">' +
+        '<div class="state-panel__emoji" aria-hidden="true">⚠️</div>' +
+        '<h2>无法完成翻译</h2>' +
+        '<p>' + esc(msg) + '</p>' +
+      '</div>';
+  }
+
+  function showResult(res) {
+    var c = CONF[dir];
+    var full = res.coverage === 100 && res.uncovered.length === 0;
+    var notice = '';
+    if (!full) {
+      var frags = [];
+      for (var i = 0; i < res.uncovered.length && i < 20; i++) frags.push(esc(res.uncovered[i]));
+      notice =
+        '<div class="translate-notice" id="translate-notice" role="status">' +
+          '<strong>部分内容本地词库未覆盖，已保留原文（覆盖率 ' + res.coverage + '%）</strong>' +
+          '<span>未覆盖片段：' + frags.join('、') + (res.uncovered.length > 20 ? ' 等' : '') + '</span>' +
+        '</div>';
+    }
+    resultEl.innerHTML =
+      '<article class="translate-card">' +
+        '<header class="translate-card__head">' +
+          '<div>' +
+            '<h2 class="panel__title">' + esc(c.outTitle) + '</h2>' +
+            '<p class="panel__subtitle">离线词典 + 句式引擎 · 保留原文段落与换行</p>' +
+          '</div>' +
+          '<div class="translate-card__actions">' +
+            '<span class="badge' + (full ? ' badge--accent' : '') + '">覆盖率 ' + res.coverage + '%</span>' +
+            '<button class="btn btn--secondary btn--sm" type="button" id="translate-copy">复制译文</button>' +
+          '</div>' +
+        '</header>' +
+        '<div class="translate-output" id="translate-output"></div>' +
+        notice +
+      '</article>';
+    document.getElementById('translate-output').textContent = res.text;
+    var copyBtn = document.getElementById('translate-copy');
+    if (copyBtn) copyBtn.addEventListener('click', function () { copyOutput(copyBtn); });
+  }
+
+  function legacyCopy(text, done) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    ta.style.top = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = !!document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    done(ok);
+  }
+
+  function selectOutput() {
+    var out = document.getElementById('translate-output');
+    if (!out || !window.getSelection || !document.createRange) return false;
+    try {
+      var range = document.createRange();
+      range.selectNodeContents(out);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function copyOutput(btn) {
+    var text = lastResult ? lastResult.text : '';
+    if (!text) return;
+    clearCopyTimer();
+    function done(ok) {
+      if (ok) btn.textContent = '已复制';
+      else btn.textContent = selectOutput() ? '已选中，请按 Ctrl+C' : '复制失败';
+      copyTimer = setTimeout(function () { btn.textContent = '复制译文'; copyTimer = null; }, 2400);
+    }
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        navigator.clipboard.writeText(text).then(function () { done(true); }, function () { legacyCopy(text, done); });
+        return;
+      } catch (e) {}
+    }
+    legacyCopy(text, done);
+  }
+
+  function doTranslate() {
+    clearCopyTimer();
+    setError('');
+    var raw = input.value;
+    updateCount();
+    var res;
+    try {
+      res = engine.translate(raw, dir, dir === 'en-zh' ? makeLookup() : null);
+    } catch (e) {
+      setError('翻译时发生异常：' + (e && e.message ? e.message : '未知错误'));
+      showError('本地翻译引擎运行异常，请重试。');
+      return;
+    }
+    lastResult = res;
+    if (res.error) {
+      setError(res.error);
+      showError(res.error);
+      return;
+    }
+    showResult(res);
+  }
+
+  function switchDir(next, carryOutput) {
+    clearCopyTimer();
+    var text = carryOutput && lastResult && !lastResult.error ? lastResult.text : '';
+    setDir(next);
+    input.value = text;
+    lastResult = null;
+    setError('');
+    updateCount();
+    showIdle();
+    input.focus();
+  }
+
+  if (dirZhEn) dirZhEn.addEventListener('click', function () { switchDir('zh-en', false); });
+  if (dirEnZh) dirEnZh.addEventListener('click', function () { switchDir('en-zh', false); });
+  if (swapBtn) swapBtn.addEventListener('click', function () {
+    switchDir(dir === 'zh-en' ? 'en-zh' : 'zh-en', true);
+  });
+
+  submitBtn.addEventListener('click', doTranslate);
+  clearBtn.addEventListener('click', function () {
+    clearCopyTimer();
+    input.value = '';
+    lastResult = null;
+    setError('');
+    updateCount();
+    showIdle();
+    input.focus();
+  });
+  input.addEventListener('input', function () {
+    setError('');
+    updateCount();
+  });
+  input.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      doTranslate();
+    }
+  });
+
+  setDir('zh-en');
+  updateCount();
+  showIdle();
+
+  // 只读调试接口，便于自动化验收（不发起网络请求）
+  window.__wordqueryTranslate = {
+    translate: function (text, d) { return engine.translate(text, d || dir, d === 'en-zh' ? makeLookup() : null); },
+    direction: function () { return dir; },
+    setDirection: function (d) { setDir(d); },
+    maxChars: MAX_CHARS,
+    render: doTranslate
+  };
+})();
+
+</script>
 
 <script>
 /* 进度函数必须在核心索引数据片段之前可用；每个片段解析完成后调用一次。 */
@@ -1033,8 +3945,8 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
     if (d) {
       for (var k = 0; k < 10; k++) t[k] = d[k];
       t[10] = idx + 1;
+      entryCache[idx] = t;
     }
-    entryCache[idx] = t;
     return t;
   }
 
@@ -1054,7 +3966,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
   // 精确查词同步取完整词条：单块约 60KB gzip，ES5 inflate 约 10~15ms，避免卡片延迟闪烁
   function getEntrySync(idx) {
     var cached = getEntryCached(idx);
-    if (cached) return cached;
+    if (cached && cached[2]) return cached;
     var b = (idx / DETAIL_BLOCK_SIZE) | 0;
     try {
       var rows = loadBlockSync(b);
@@ -1620,7 +4532,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
           submitBtn.disabled = false;
           showIdle();
           renderHistory();
-          input.focus();
+          if (typeof window.__wqIsStaticView !== 'function' || !window.__wqIsStaticView()) input.focus();
         } catch (e2) {
           window.__dictFail('词库索引构建失败：' + (e2 && e2.message ? e2.message : '未知错误'));
         }
