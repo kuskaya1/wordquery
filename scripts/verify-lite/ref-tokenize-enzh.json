@@ -1,0 +1,220 @@
+{
+ "Hello, world!": {
+  "pieces": [
+   "▁Hello",
+   ",",
+   "▁world",
+   "!"
+  ],
+  "ids": [
+   15090,
+   264,
+   357,
+   470
+  ]
+ },
+ "The weather is very good today.": {
+  "pieces": [
+   "▁The",
+   "▁weather",
+   "▁is",
+   "▁very",
+   "▁good",
+   "▁today",
+   "."
+  ],
+  "ids": [
+   277,
+   2904,
+   272,
+   411,
+   465,
+   686,
+   265
+  ]
+ },
+ "I don't know what you're talking about.": {
+  "pieces": [
+   "▁I",
+   "▁don",
+   "'",
+   "t",
+   "▁know",
+   "▁what",
+   "▁you",
+   "'",
+   "re",
+   "▁talking",
+   "▁about",
+   "."
+  ],
+  "ids": [
+   287,
+   488,
+   289,
+   306,
+   421,
+   367,
+   288,
+   289,
+   400,
+   2462,
+   333,
+   265
+  ]
+ },
+ "In 2024, Beijing hosted over 1,000 events.": {
+  "pieces": [
+   "▁In",
+   "▁2024",
+   ",",
+   "▁Beijing",
+   "▁hosted",
+   "▁over",
+   "▁1,000",
+   "▁events",
+   "."
+  ],
+  "ids": [
+   309,
+   19290,
+   264,
+   1723,
+   5610,
+   377,
+   4304,
+   1375,
+   265
+  ]
+ },
+ "Dr. Smith said: \"it costs $5.50\" — really?": {
+  "pieces": [
+   "▁Dr",
+   ".",
+   "▁Smith",
+   "▁said",
+   ":",
+   "▁\"",
+   "it",
+   "▁costs",
+   "▁$5",
+   ".",
+   "50",
+   "\"",
+   "▁—",
+   "▁really",
+   "?"
+  ],
+  "ids": [
+   1689,
+   265,
+   5348,
+   332,
+   297,
+   303,
+   1558,
+   958,
+   4205,
+   265,
+   3352,
+   429,
+   502,
+   698,
+   323
+  ]
+ },
+ "The People's Republic of China was founded in 1949.": {
+  "pieces": [
+   "▁The",
+   "▁People",
+   "'",
+   "s",
+   "▁Republic",
+   "▁of",
+   "▁China",
+   "▁was",
+   "▁founded",
+   "▁in",
+   "▁1949",
+   "."
+  ],
+  "ids": [
+   277,
+   1170,
+   289,
+   271,
+   656,
+   266,
+   401,
+   290,
+   3063,
+   269,
+   8840,
+   265
+  ]
+ },
+ "Tom & Jerry went to McDonald’s at 3 p.m.": {
+  "pieces": [
+   "▁Tom",
+   "▁",
+   "<0x26>",
+   "▁Jerry",
+   "▁went",
+   "▁to",
+   "▁McDonald",
+   "’",
+   "s",
+   "▁at",
+   "▁3",
+   "▁p",
+   ".",
+   "m",
+   "."
+  ],
+  "ids": [
+   4030,
+   278,
+   45,
+   15592,
+   1225,
+   268,
+   12329,
+   282,
+   271,
+   295,
+   483,
+   1440,
+   265,
+   415,
+   265
+  ]
+ },
+ "Covid-19 changed everything; GDP fell by 5%.": {
+  "pieces": [
+   "▁Co",
+   "vid",
+   "-19",
+   "▁changed",
+   "▁everything",
+   ";",
+   "▁GDP",
+   "▁fell",
+   "▁by",
+   "▁5%",
+   "."
+  ],
+  "ids": [
+   1171,
+   12803,
+   5207,
+   1775,
+   1152,
+   312,
+   3506,
+   3161,
+   285,
+   8164,
+   265
+  ]
+ }
+}

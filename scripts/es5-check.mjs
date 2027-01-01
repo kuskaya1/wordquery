@@ -38,7 +38,7 @@ while ((m = re.exec(html))) {
   const isPlain = /type\s*=\s*["']text\/plain["']/.test(attrs)
   const idM = attrs.match(/id\s*=\s*["']([^"']+)["']/)
   const id = idM ? idM[1] : '(main)'
-  if (id === 'tfjs-inline' || id === 'ort-mjs-inline' || id === 'ort-wasm-gz-inline') {
+  if (id === 'tfjs-inline' || id === 'ort-mjs-inline' || id === 'ort-wasm-gz-inline' || id === 'ort-api-gz-inline') {
     console.log(`skip  #${i} ${id}（base64 数据块）`)
     continue
   }

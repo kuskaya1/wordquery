@@ -10,9 +10,10 @@
  *       #tfjs-inline        @huggingface/transformers@3.8.1 的 dist/transformers.min.js（base64）
  *       #ort-mjs-inline     ORT wasm 胶水模块 ort-wasm-simd-threaded.jsep.mjs（base64）
  *       #ort-wasm-gz-inline ORT wasm 二进制 ort-wasm-simd-threaded.jsep.wasm（gzip → base64）
+ *       #ort-api-gz-inline  onnxruntime-web@1.22.0 的 dist/ort.min.mjs（gzip → base64，v3.3.0 轻量引擎用）
  *   - 模型不内嵌：首次使用时从 huggingface.co / hf-mirror.com 下载，浏览器 Cache Storage 缓存
  *
- * 依赖 scripts/vendor/ 下的三份发行文件（来源 npm @huggingface/transformers@3.8.1，见 vendor/README.md）。
+ * 依赖 scripts/vendor/ 下的发行文件（来源 npm，见 vendor/README.md）。
  */
 
 import fs from 'node:fs'
@@ -28,13 +29,14 @@ const VENDOR = path.join(ROOT, 'scripts', 'vendor')
 const TFJS = path.join(VENDOR, 'transformers-3.8.1.min.js')
 const ORT_MJS = path.join(VENDOR, 'ort-wasm-simd-threaded.jsep.mjs')
 const ORT_WASM = path.join(VENDOR, 'ort-wasm-simd-threaded.jsep.wasm')
+const ORT_API = path.join(VENDOR, 'ort-web-1.22.0.min.mjs')
 
 const WARN_BYTES = 50 * 1024 * 1024
 const MAX_BYTES = 100 * 1024 * 1024
 
 const quiet = process.argv.includes('--quiet')
 
-for (const [label, file] of Object.entries({ TEMPLATE, TFJS, ORT_MJS, ORT_WASM })) {
+for (const [label, file] of Object.entries({ TEMPLATE, TFJS, ORT_MJS, ORT_WASM, ORT_API })) {
   if (!fs.existsSync(file)) {
     console.error(`[build-translate] 缺少${label}：${file}`)
     process.exit(1)
@@ -42,30 +44,34 @@ for (const [label, file] of Object.entries({ TEMPLATE, TFJS, ORT_MJS, ORT_WASM }
 }
 
 const template = fs.readFileSync(TEMPLATE, 'utf8')
-const placeholders = ['__APP_VERSION__', '__TFJS_INLINE__', '__ORT_MJS_INLINE__', '__ORT_WASM_GZ__']
+const placeholders = ['__APP_VERSION__', '__TFJS_INLINE__', '__ORT_MJS_INLINE__', '__ORT_WASM_GZ__', '__ORT_API_GZ_INLINE__']
 for (const ph of placeholders) {
   if (!template.includes(ph)) throw new Error(`模板缺少占位符 ${ph}`)
 }
 const versionCount = template.split('__APP_VERSION__').length - 1
 if (versionCount < 2) throw new Error('模板应至少包含两处 __APP_VERSION__（页头版本徽标与脚本内 VERSION）')
-for (const ph of ['__TFJS_INLINE__', '__ORT_MJS_INLINE__', '__ORT_WASM_GZ__']) {
+for (const ph of ['__TFJS_INLINE__', '__ORT_MJS_INLINE__', '__ORT_WASM_GZ__', '__ORT_API_GZ_INLINE__']) {
   if ((template.split(ph).length - 1) !== 1) throw new Error(`模板里占位符 ${ph} 应恰好出现一次`)
 }
 
 const tfjsBytes = fs.readFileSync(TFJS)
 const mjsBytes = fs.readFileSync(ORT_MJS)
 const wasmBytes = fs.readFileSync(ORT_WASM)
+const ortApiBytes = fs.readFileSync(ORT_API)
 
 const tfjsB64 = tfjsBytes.toString('base64')
 const mjsB64 = mjsBytes.toString('base64')
 const wasmGz = zlib.gzipSync(wasmBytes, { level: 9 })
 const wasmGzB64 = wasmGz.toString('base64')
+const ortApiGz = zlib.gzipSync(ortApiBytes, { level: 9 })
+const ortApiGzB64 = ortApiGz.toString('base64')
 
 const html = template
   .replaceAll('__APP_VERSION__', () => APP_VERSION)
   .replace('__TFJS_INLINE__', () => tfjsB64)
   .replace('__ORT_MJS_INLINE__', () => mjsB64)
   .replace('__ORT_WASM_GZ__', () => wasmGzB64)
+  .replace('__ORT_API_GZ_INLINE__', () => ortApiGzB64)
 
 const htmlBytes = Buffer.byteLength(html, 'utf8')
 if (htmlBytes > MAX_BYTES) {
@@ -87,6 +93,7 @@ function assertB64(name, s) {
 assertB64('tfjs-inline', tfjsB64)
 assertB64('ort-mjs-inline', mjsB64)
 assertB64('ort-wasm-gz-inline', wasmGzB64)
+assertB64('ort-api-gz-inline', ortApiGzB64)
 
 const htmlGzipBytes = zlib.gzipSync(Buffer.from(html, 'utf8'), { level: 9 }).length
 

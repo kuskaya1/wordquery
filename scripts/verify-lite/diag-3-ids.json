@@ -1,0 +1,340 @@
+[
+ {
+  "src": "Hello, world!",
+  "ids": [
+   15090,
+   264,
+   357,
+   470,
+   0
+  ],
+  "norm": "▁Hello,▁world!"
+ },
+ {
+  "src": "The weather is very good today.",
+  "ids": [
+   277,
+   2904,
+   272,
+   411,
+   465,
+   686,
+   265,
+   0
+  ],
+  "norm": "▁The▁weather▁is▁very▁good▁today."
+ },
+ {
+  "src": "I don't know what you're talking about.",
+  "ids": [
+   287,
+   488,
+   289,
+   306,
+   421,
+   367,
+   288,
+   289,
+   400,
+   2462,
+   333,
+   265,
+   0
+  ],
+  "norm": "▁I▁don't▁know▁what▁you're▁talking▁about."
+ },
+ {
+  "src": "In 2024, Beijing hosted over 1,000 events.",
+  "ids": [
+   309,
+   19290,
+   264,
+   1723,
+   5610,
+   377,
+   4304,
+   1375,
+   265,
+   0
+  ],
+  "norm": "▁In▁2024,▁Beijing▁hosted▁over▁1,000▁events."
+ },
+ {
+  "src": "Dr. Smith said: \"it costs $5.50\" — really?",
+  "ids": [
+   1689,
+   265,
+   5348,
+   332,
+   297,
+   303,
+   1558,
+   958,
+   4205,
+   265,
+   3352,
+   429,
+   502,
+   698,
+   323,
+   0
+  ],
+  "norm": "▁Dr.▁Smith▁said:▁\"it▁costs▁$5.50\"▁—▁really?"
+ },
+ {
+  "src": "The People's Republic of China was founded in 1949.",
+  "ids": [
+   277,
+   1170,
+   289,
+   271,
+   656,
+   266,
+   401,
+   290,
+   3063,
+   269,
+   8840,
+   265,
+   0
+  ],
+  "norm": "▁The▁People's▁Republic▁of▁China▁was▁founded▁in▁1949."
+ },
+ {
+  "src": "Tom & Jerry went to McDonald’s at 3 p.m.",
+  "ids": [
+   4030,
+   278,
+   45,
+   15592,
+   1225,
+   268,
+   12329,
+   282,
+   271,
+   295,
+   483,
+   1440,
+   265,
+   415,
+   265,
+   0
+  ],
+  "norm": "▁Tom▁&▁Jerry▁went▁to▁McDonald’s▁at▁3▁p.m."
+ },
+ {
+  "src": "Covid-19 changed everything; GDP fell by 5%.",
+  "ids": [
+   1171,
+   12803,
+   5207,
+   1775,
+   1152,
+   312,
+   3506,
+   3161,
+   285,
+   8164,
+   265,
+   0
+  ],
+  "norm": "▁Covid-19▁changed▁everything;▁GDP▁fell▁by▁5%."
+ },
+ {
+  "src": "Machine learning models convert text from one language to another automatically.",
+  "ids": [
+   4789,
+   1201,
+   2034,
+   6357,
+   1526,
+   293,
+   322,
+   1003,
+   268,
+   617,
+   3226,
+   265,
+   0
+  ],
+  "norm": "▁Machine▁learning▁models▁convert▁text▁from▁one▁language▁to▁another▁automatically."
+ },
+ {
+  "src": "On December 19, 2026, the temperature dropped to -12°C in Harbin; over 100 flights were cancelled.",
+  "ids": [
+   583,
+   769,
+   11334,
+   682,
+   5018,
+   264,
+   263,
+   2177,
+   4850,
+   268,
+   278,
+   8610,
+   201,
+   183,
+   532,
+   269,
+   27629,
+   312,
+   377,
+   1254,
+   5234,
+   324,
+   11057,
+   265,
+   0
+  ],
+  "norm": "▁On▁December▁19,▁2026,▁the▁temperature▁dropped▁to▁-12°C▁in▁Harbin;▁over▁100▁flights▁were▁cancelled."
+ },
+ {
+  "src": "Prof. Zhang’s team published 3 papers in Nature & Science (impact factor: 50+).",
+  "ids": [
+   9672,
+   265,
+   10313,
+   282,
+   271,
+   664,
+   1431,
+   483,
+   4322,
+   269,
+   5537,
+   278,
+   45,
+   2214,
+   284,
+   16015,
+   2701,
+   297,
+   1209,
+   50,
+   447,
+   0
+  ],
+  "norm": "▁Prof.▁Zhang’s▁team▁published▁3▁papers▁in▁Nature▁&▁Science▁(impact▁factor:▁50+)."
+ },
+ {
+  "src": "E-mail me at user@example.com or visit https://example.com/path?q=1.",
+  "ids": [
+   707,
+   275,
+   3775,
+   388,
+   295,
+   1187,
+   71,
+   22987,
+   265,
+   1082,
+   291,
+   1144,
+   24563,
+   271,
+   23333,
+   22987,
+   265,
+   1082,
+   343,
+   13269,
+   323,
+   5224,
+   68,
+   831,
+   265,
+   0
+  ],
+  "norm": "▁E-mail▁me▁at▁user@example.com▁or▁visit▁https://example.com/path?q=1."
+ },
+ {
+  "src": "It's a test—with em–dash and… ellipsis.",
+  "ids": [
+   327,
+   289,
+   271,
+   270,
+   1158,
+   604,
+   5243,
+   11714,
+   2030,
+   347,
+   7456,
+   267,
+   740,
+   12424,
+   9911,
+   6993,
+   265,
+   0
+  ],
+  "norm": "▁It's▁a▁test—with▁em–dash▁and...▁ellipsis."
+ },
+ {
+  "src": "The Great Wall of China attracts millions of tourists every year.",
+  "ids": [
+   277,
+   2290,
+   4102,
+   266,
+   401,
+   15188,
+   2630,
+   266,
+   5802,
+   518,
+   389,
+   265,
+   0
+  ],
+  "norm": "▁The▁Great▁Wall▁of▁China▁attracts▁millions▁of▁tourists▁every▁year."
+ },
+ {
+  "src": "She said: \"Learning never exhausts the mind.\" — Leonardo da Vinci",
+  "ids": [
+   584,
+   332,
+   297,
+   303,
+   849,
+   7156,
+   4587,
+   587,
+   11944,
+   271,
+   263,
+   1258,
+   462,
+   502,
+   18570,
+   7672,
+   24887,
+   0
+  ],
+  "norm": "▁She▁said:▁\"Learning▁never▁exhausts▁the▁mind.\"▁—▁Leonardo▁da▁Vinci"
+ },
+ {
+  "src": "My phone number is +86 138 0000 0000.",
+  "ids": [
+   862,
+   1625,
+   438,
+   272,
+   278,
+   50,
+   4899,
+   13699,
+   278,
+   23481,
+   278,
+   23481,
+   265,
+   0
+  ],
+  "norm": "▁My▁phone▁number▁is▁+86▁138▁0000▁0000."
+ }
+]

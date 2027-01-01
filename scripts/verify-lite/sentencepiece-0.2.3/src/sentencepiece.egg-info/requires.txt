@@ -1,0 +1,11 @@
+
+[numpy]
+numpy
+
+[protobuf]
+protobuf
+
+[test]
+pytest
+numpy
+protobuf

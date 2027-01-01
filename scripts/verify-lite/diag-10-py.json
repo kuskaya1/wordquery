@@ -1,0 +1,168 @@
+{
+ "ids": [
+  9672,
+  265,
+  10313,
+  282,
+  271,
+  664,
+  1431,
+  483,
+  4322,
+  269,
+  5537,
+  278,
+  45,
+  2214,
+  284,
+  16015,
+  2701,
+  297,
+  1209,
+  50,
+  447,
+  0
+ ],
+ "steps": [
+  {
+   "step": 0,
+   "argmax": 264,
+   "piece": "▁",
+   "gap": 5.035317,
+   "top2piece": "▁Z"
+  },
+  {
+   "step": 1,
+   "argmax": 2223,
+   "piece": "张",
+   "gap": 7.258883,
+   "top2piece": "赵"
+  },
+  {
+   "step": 2,
+   "argmax": 2059,
+   "piece": "教授",
+   "gap": 5.786988,
+   "top2piece": "博士"
+  },
+  {
+   "step": 3,
+   "argmax": 8633,
+   "piece": "的团队",
+   "gap": 0.399746,
+   "top2piece": "的"
+  },
+  {
+   "step": 4,
+   "argmax": 5854,
+   "piece": "发表了",
+   "gap": 0.239012,
+   "top2piece": "在"
+  },
+  {
+   "step": 5,
+   "argmax": 692,
+   "piece": "三",
+   "gap": 0.233982,
+   "top2piece": "3"
+  },
+  {
+   "step": 6,
+   "argmax": 25975,
+   "piece": "篇论文",
+   "gap": 1.662708,
+   "top2piece": "篇"
+  },
+  {
+   "step": 7,
+   "argmax": 294,
+   "piece": "《",
+   "gap": 0.068645,
+   "top2piece": ","
+  },
+  {
+   "step": 8,
+   "argmax": 1251,
+   "piece": "自然",
+   "gap": 4.110293,
+   "top2piece": "自然科学"
+  },
+  {
+   "step": 9,
+   "argmax": 277,
+   "piece": "与",
+   "gap": 4.36066,
+   "top2piece": "科学"
+  },
+  {
+   "step": 10,
+   "argmax": 779,
+   "piece": "科学",
+   "gap": 5.272495,
+   "top2piece": "科学研究"
+  },
+  {
+   "step": 11,
+   "argmax": 1153,
+   "piece": "》(",
+   "gap": 0.910466,
+   "top2piece": "》"
+  },
+  {
+   "step": 12,
+   "argmax": 517,
+   "piece": "影响",
+   "gap": 3.408104,
+   "top2piece": "撞击"
+  },
+  {
+   "step": 13,
+   "argmax": 13917,
+   "piece": "因子",
+   "gap": 1.209084,
+   "top2piece": "因素"
+  },
+  {
+   "step": 14,
+   "argmax": 274,
+   "piece": ":",
+   "gap": 7.122766,
+   "top2piece": ":1"
+  },
+  {
+   "step": 15,
+   "argmax": 862,
+   "piece": "50",
+   "gap": 4.359946,
+   "top2piece": "5"
+  },
+  {
+   "step": 16,
+   "argmax": 434,
+   "piece": "多",
+   "gap": 0.143632,
+   "top2piece": "+"
+  },
+  {
+   "step": 17,
+   "argmax": 6308,
+   "piece": "篇",
+   "gap": 5.835047,
+   "top2piece": "本"
+  },
+  {
+   "step": 18,
+   "argmax": 421,
+   "piece": ")。",
+   "gap": 0.596876,
+   "top2piece": ")"
+  },
+  {
+   "step": 19,
+   "argmax": 0,
+   "piece": "</s>",
+   "gap": 15.312768,
+   "top2piece": "\""
+  }
+ ]
+}

@@ -1,6 +1,6 @@
 # scripts/vendor —— translate.html 的内嵌回退资源
 
-这三个文件由 `scripts/build-translate.mjs` 读入并内嵌进 `translate.html`（CDN 不可用时的回退副本）。
+这四个文件由 `scripts/build-translate.mjs` 读入并内嵌进 `translate.html`（CDN 不可用时的回退副本）。
 模型权重**不在**这里：模型首次使用时由浏览器从 `huggingface.co` / `hf-mirror.com` 下载并缓存在 Cache Storage。
 
 | 文件 | 来源 | 原始体积 | 内嵌形式 |
@@ -8,6 +8,7 @@
 | `transformers-3.8.1.min.js` | `npm @huggingface/transformers@3.8.1` 的 `dist/transformers.min.js`（jsDelivr 默认入口） | 0.85 MB | base64 |
 | `ort-wasm-simd-threaded.jsep.mjs` | 同包 `dist/ort-wasm-simd-threaded.jsep.mjs`（ONNX Runtime Web 胶水模块） | 43.4 KB | base64 |
 | `ort-wasm-simd-threaded.jsep.wasm` | 同包 `dist/ort-wasm-simd-threaded.jsep.wasm`（ONNX Runtime Web 运行时） | 20.60 MB | gzip(9) → base64 |
+| `ort-web-1.22.0.min.mjs` | `npm onnxruntime-web@1.22.0` 的 `dist/ort.min.mjs`（v3.3.0 轻量模式的 ORT JS API；与上面 wasm 同版本，embed 版本号实测一致） | 0.34 MB | gzip(9) → base64 |
 
 ## 刷新方式（升级 transformers.js 版本时）
 

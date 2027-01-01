@@ -336,6 +336,7 @@ a { color: var(--primary); }
       <ul class="about-list">
         <li><strong>首次使用需联网下载模型（约 114MB/方向）</strong>：之后由浏览器本地缓存（Cache Storage，不可用时自动改用 IndexedDB）复用，断网仍可翻译；中→英与英→中两个方向各自独立懒加载，只加载用到的那个。</li>
         <li><strong>v3.2.7：模型已切换 OptimaMT 低内存版</strong>：与原版 opus-mt 同权重，译文逐字一致；运行内存约减半、推理速度约 2.3 倍；OptimaMT 加载失败时自动回退 Xenova 原版（回退会写进状态与结果卡）。英→中方向自动附加简体中文目标标记，输出稳定为简体。</li>
+        <li><strong>v3.3.0：轻量翻译引擎（Bergamot 学生模型）</strong>：在下方「翻译模型」面板开启后，英→中方向改用 Firefox Translations 同源的 Bergamot 学生模型（ONNX int8，下载约 56MB，约为常规模型的一半），SSRU 单步解码的加载/推理内存峰值远低于常规路径，内存受限设备（如部分安卓平板）推荐开启；译文质量略低于常规模型。轻量模式暂只支持英→中，中→英仍使用常规引擎。</li>
         <li><strong>同一时间只保留一个方向的模型占用内存</strong>：切换方向时自动释放另一个方向已加载的模型；已下载的模型缓存保留在本机，切回无需重新下载。</li>
         <li><strong>翻译引擎 JS 已内嵌在本页</strong>：优先从 CDN 加载，CDN 不可用时自动改用页面内嵌副本；WASM 运行库同样 CDN 优先、失败回退内嵌。</li>
         <li><strong>模型源自动回退</strong>：优先 <code>huggingface.co</code>，不可用时自动切换 <code>hf-mirror.com</code>，当前源始终显示在下方「翻译模型」面板。</li>
@@ -390,6 +391,14 @@ a { color: var(--primary); }
         <button class="btn btn--secondary btn--sm" type="button" id="model-cancel" hidden>取消加载</button>
         <button class="btn btn--secondary btn--sm" type="button" id="model-retry" hidden>重试加载</button>
       </div>
+      <div class="resident-toggle">
+        <label class="resident-toggle__label" for="lite-toggle">
+          <input type="checkbox" id="lite-toggle">
+          <span>轻量翻译引擎（内存受限设备推荐；仅英 → 中。模型约 56MB，加载内存峰值约为常规的 1/3，译文质量略低）</span>
+        </label>
+        <p class="about-note auto-release-note" id="lite-note">开启后英→中方向改用 Firefox Translations 同源的 Bergamot 学生模型（ONNX int8，SSRU 单步解码）；中→英方向仍使用常规引擎。</p>
+      </div>
+      <!-- v3.2.4 双管线常驻开关 -->
       <div class="resident-toggle">
         <label class="resident-toggle__label" for="resident-toggle">
           <input type="checkbox" id="resident-toggle">
@@ -451,6 +460,29 @@ a { color: var(--primary); }
   var RESIDENT_KEY = 'wq-neural-resident'; /* v3.2.4：双管线常驻自选开关（'1' = 常驻，缺省 = 单管线） */
   var AUTO_RELEASE_KEY = 'wq-neural-auto-release'; /* v3.2.6：翻译完成后自动释放模型（'1' = 开启，默认关） */
   var LOADING_MARK_KEY = 'wq-neural-loading'; /* v3.2.6：模型加载中标记——就绪/取消/失败即清除，只有加载中途崩溃才会残留 */
+  /* v3.3.0：轻量翻译引擎（Bergamot 学生模型，ORT 直跑 int8 ONNX）。localStorage '1' = 开启，默认关。
+     仅 en→zh 方向生效；Worker 不可用时自动回退常规引擎。模型：marcosremar2/firefox-translations-ucast-onnx 的
+     en-zh 目录（Firefox Translations 同源模型的 ONNX int8 转换，MPL-2.0）。 */
+  var LITE_KEY = 'wq-neural-lite';
+  var LITE_REPO = 'marcosremar2/firefox-translations-ucast-onnx/en-zh';
+  var LITE_MODEL_LABEL = 'Bergamot en→zh（ucast int8 轻量）';
+  /* 轻量模型文件与预期体积（字节，2026-12 经 hf-mirror.com 逐文件实测核对）：
+     encoder 23,135,745 + decoder 33,146,027 + vocab.json 621,460 + target_vocab.json 586,520 + source.tsv 939,409
+     = 58,429,161（约 55.7MB） */
+  var LITE_TRACKED = {
+    'lite/encoder_model.int8.onnx': 23135745,
+    'lite/decoder_model_merged.int8.onnx': 33146027,
+    'lite/vocab.json': 621460,
+    'lite/target_vocab.json': 586520,
+    'lite/source.tsv': 939409
+  };
+  function liteEnabled() {
+    try { return !!(LS && LS.getItem(LITE_KEY) === '1'); } catch (e) { return false; }
+  }
+  /* 轻量引擎只覆盖 en→zh 且需要 Worker（引擎在 Worker 内运行）；否则回退常规路径 */
+  function useLiteFor(dir) {
+    return liteEnabled() && dir === 'en-zh' && state.engineMode === 'worker';
+  }
   var STALL_DEFAULT = 30000;
   /* v3.2.5：无流式下载环境（无 ReadableStream / fetch 响应无 body）的宽松总时长上限——
      该环境下没有逐块进度事件，30s 停顿计时器必然误判（取消+重试死循环、进度停在 30s），
@@ -578,6 +610,8 @@ a { color: var(--primary); }
     return {
       status: 'idle', error: '', host: '', cached: false, pct: 0, file: '', filePct: 0, files: {},
       pipe: null, promise: null,
+      /* v3.3.0：该方向本次加载是否为轻量引擎（进度体积表随之切换） */
+      lite: false,
       /* v3.2.7：实际加载成功的模型仓库（OptimaMT 或回退后的 Xenova）与是否发生回退 */
       modelId: '', fallback: false,
       /* 内存控制相关：released 表示这条管线已释放（磁盘缓存仍在），loadCount/releaseCount 供验收观察 */
@@ -762,6 +796,11 @@ a { color: var(--primary); }
 
   function shortFileName(name) {
     var s = String(name || '');
+    if (/^lite\/encoder_model/.test(s)) return '轻量 encoder 模型';
+    if (/^lite\/decoder_model/.test(s)) return '轻量 decoder 模型';
+    if (/^lite\/vocab\.json/.test(s)) return '源词表';
+    if (/^lite\/target_vocab\.json/.test(s)) return '目标词表';
+    if (/^lite\/source\.tsv/.test(s)) return '分词分数表';
     if (/encoder_model/.test(s)) return 'encoder 模型';
     if (/decoder_model/.test(s)) return 'decoder 模型';
     if (/tokenizer\.json/.test(s)) return 'tokenizer';
@@ -770,14 +809,19 @@ a { color: var(--primary); }
     if (/config\.json/.test(s)) return 'config';
     return s;
   }
+  /* v3.3.0：按模型状态取进度体积表（轻量加载用 LITE_TRACKED，常规加载用 TRACKED） */
+  function trackedFor(ms) {
+    return ms && ms.lite ? LITE_TRACKED : TRACKED;
+  }
   function trackedTotals(ms) {
+    var src = trackedFor(ms);
     var total = 0, loaded = 0;
-    for (var k in TRACKED) {
-      if (!Object.prototype.hasOwnProperty.call(TRACKED, k)) continue;
-      total += TRACKED[k];
+    for (var k in src) {
+      if (!Object.prototype.hasOwnProperty.call(src, k)) continue;
+      total += src[k];
       var r = ms.files[k];
       if (!r) continue;
-      loaded += r.done ? TRACKED[k] : Math.min(TRACKED[k], r.loaded || 0);
+      loaded += r.done ? src[k] : Math.min(src[k], r.loaded || 0);
     }
     return { loaded: loaded, total: total };
   }
@@ -793,7 +837,7 @@ a { color: var(--primary); }
     if (ms.retryNote && now - (ms.retryAt || 0) < 6000) return ms.retryNote;
     var elapsed = Math.max(0, Math.floor((now - (ms.loadStartedAt || now)) / 1000));
     var phase = ms.phase || 'engine';
-    if (phase === 'session') return '正在解析并初始化模型（约 114MB），已用 ' + elapsed + 's，请稍候…';
+    if (phase === 'session') return (ms.phaseLabel || '正在解析并初始化模型（约 114MB）') + '，已用 ' + elapsed + 's，请稍候…';
     if (phase === 'cache') return '正在读取本地缓存并校验模型文件，已用 ' + elapsed + 's，请稍候…';
     if (phase === 'download') {
       /* v3.2.5：无流式下载环境没有逐块进度事件——显示不确定态文案，不再出现「进度卡在 0%/30s」 */
@@ -1472,8 +1516,7 @@ a { color: var(--primary); }
     if (!name) return;
     var rec = ms.files[name] || (ms.files[name] = { loaded: 0, total: 0, done: false });
     var status = m.status;
-    /* 进度事件偶有不带 total（或采样早于首个 progress）：用 TRACKED 预期体积兜底，保证小文件也有「已下 / 总 MB · %」 */
-    var trackedSize = TRACKED[name] || 0;
+    var trackedSize = trackedFor(ms)[name] || 0;
     if (status === 'progress') {
       rec.loaded = m.loaded || 0;
       rec.total = m.total || rec.total || trackedSize;
@@ -1490,7 +1533,7 @@ a { color: var(--primary); }
     }
     updateProgress(dir, name, rec);
     if (ms.status === 'loading' && ms.phase !== 'session' && allTrackedDone(ms)) {
-      setPhase(dir, 'session', '正在解析并初始化模型（约 114MB）');
+      setPhase(dir, 'session', ms.lite ? '正在解析并初始化轻量模型（约 56MB）' : '正在解析并初始化模型（约 114MB）');
     }
   }
 
@@ -1555,6 +1598,7 @@ a { color: var(--primary); }
         if (m.kind === 'tfjs') b64 = inlineBlockText('tfjs-inline');
         else if (m.kind === 'mjs') b64 = inlineBlockText('ort-mjs-inline');
         else if (m.kind === 'wasm') b64 = inlineBlockText('ort-wasm-gz-inline');
+        else if (m.kind === 'ort-api') b64 = inlineBlockText('ort-api-gz-inline');
       } catch (e) { b64 = ''; }
       try {
         if (workerState.worker) workerState.worker.postMessage({ t: 'inline', req: m.req, kind: m.kind, b64: b64 });
@@ -1574,7 +1618,8 @@ a { color: var(--primary); }
     }
     if (t === 'ready') {
       var msOk = modelState(m.dir);
-      msOk.pipe = { __worker: true, dir: m.dir };
+      msOk.pipe = { __worker: true, dir: m.dir, __lite: !!m.lite };
+      msOk.lite = !!m.lite;
       msOk.status = 'ready';
       msOk.pct = 100;
       msOk.phase = 'ready';
@@ -1703,7 +1748,7 @@ a { color: var(--primary); }
           onProgress: onProgress
         };
         try {
-          w.postMessage({ t: 'translate', id: id, dir: dir, items: items, total: queue.length });
+          w.postMessage({ t: 'translate', id: id, dir: dir, items: items, total: queue.length, lite: !!(pipe && pipe.__lite) });
         } catch (e) {
           delete workerState.pending[id];
           reject(workerDownErr('Worker 消息发送失败：' + errText(e)));
@@ -1941,9 +1986,9 @@ a { color: var(--primary); }
       if (!ev) return;
       var name = ev.file || ev.name;
       if (!name) return;
-      var rec = ms.files[name] || (ms.files[name] = { loaded: 0, total: 0, done: false });
-      var status = ev.status;
-      var trackedSize = TRACKED[name] || 0;
+    var rec = ms.files[name] || (ms.files[name] = { loaded: 0, total: 0, done: false });
+    var status = ev.status;
+    var trackedSize = trackedFor(ms)[name] || 0;
       if (status === 'progress') {
         rec.loaded = ev.loaded || 0;
         rec.total = ev.total || rec.total || trackedSize;
@@ -1960,7 +2005,7 @@ a { color: var(--primary); }
       }
       updateProgress(dir, name, rec);
       if (ms.status === 'loading' && ms.phase !== 'session' && allTrackedDone(ms)) {
-        setPhase(dir, 'session', '正在解析并初始化模型（约 114MB）');
+        setPhase(dir, 'session', ms.lite ? '正在解析并初始化轻量模型（约 56MB）' : '正在解析并初始化模型（约 114MB）');
       }
     };
   }
@@ -2021,6 +2066,8 @@ a { color: var(--primary); }
       ms.pct = 0;
       ms.files = {};
       ms.released = false;
+      /* v3.3.0：轻量引擎分支——进度体积表、就绪文案与释放路径都按 ms.lite 走 */
+      ms.lite = useLiteFor(dir);
       ms.phase = 'engine';
       ms.phaseLabel = '';
       ms.loadStartedAt = Date.now();
@@ -2041,7 +2088,7 @@ a { color: var(--primary); }
       startLoadTicker();
       renderModelPanel();
 
-      ms.promise = createModelPipeline(dir, ms);
+      ms.promise = ms.lite ? createLitePipeline(dir, ms) : createModelPipeline(dir, ms);
 
       /* 单管线模式（默认）：新方向管线就绪后再释放另一方向（切换方向不回退、不重复加载） */
       ms.promise.then(function (pipe) {
@@ -2142,9 +2189,9 @@ a { color: var(--primary); }
 
         if (pick.cached) {
           setPhase(dir, 'cache', '正在读取本地缓存模型文件');
-          setPhase(dir, 'session', '正在解析并初始化模型（约 114MB）');
+          setPhase(dir, 'session', ms.lite ? '正在解析并初始化轻量模型（约 56MB）' : '正在解析并初始化模型（约 114MB）');
         } else {
-          setPhase(dir, 'download', '正在下载模型（首次约 114MB）');
+          setPhase(dir, 'download', ms.lite ? '正在下载轻量模型（首次约 56MB）' : '正在下载模型（首次约 114MB）');
         }
         var progress = makeProgress(dir);
         await yieldToUI(); /* v3.2.5：WASM 编译/会话创建（同步重阻塞）前最后让出一次，让「正在初始化」先渲染出来 */
@@ -2214,6 +2261,60 @@ a { color: var(--primary); }
     return await loadModelOnMain(dir, ms);
   }
 
+  /* ============ v3.3.0：轻量引擎加载（Worker 内 ORT 直跑 Bergamot int8 ONNX） ============
+     Worker 不可用（__workerDown）时回退常规 opus-mt 路径——轻量引擎只在 Worker 内实现，
+     主线程路径不复制一份分词器/解码循环（见交付说明「已知边界」）。 */
+  async function createLitePipeline(dir, ms) {
+    try {
+      return await loadModelLiteInWorker(dir, ms);
+    } catch (e) {
+      if (isCancelErr(e)) throw e;
+      if (e && e.__workerDown) {
+        markMainFallback(e.message);
+        ms.lite = false;
+        ms.pipe = null;
+        ms.files = {};
+        ms.pct = 0;
+        ms.speed = 0;
+        ms.file = '';
+        ms.filePct = 0;
+        ms.fileBytes = null;
+        ms.retryNote = '';
+        renderModelPanel();
+        return await loadModelOnMain(dir, ms);
+      }
+      throw e;
+    }
+  }
+
+  function loadModelLiteInWorker(dir, ms) {
+    return ensureWorker().then(function (w) {
+      if (!w) throw workerDownErr('Worker 不可用');
+      return new Promise(function (resolve, reject) {
+        var id = workerState.seq++;
+        workerState.pending[id] = { resolve: resolve, reject: reject, kind: 'load', dir: dir };
+        var cfg = {
+          cdn: CDN_ENTRIES.slice(),
+          hosts: modelHosts(),
+          rememberedHost: readRememberedHost(),
+          tracked: TRACKED,
+          stallMs: stallMsConfig(),
+          noStream: !streamDownloadSupported(),
+          cacheMode: hasCacheApi() ? 'cache' : (hasIdb() ? 'idb' : 'none'),
+          keepOthers: keepPipelinesResident()
+        };
+        try {
+          w.postMessage({ t: 'load-lite', id: id, dir: dir, cfg: cfg });
+        } catch (e) {
+          delete workerState.pending[id];
+          reject(workerDownErr('Worker 消息发送失败：' + errText(e)));
+        }
+      });
+    }, function (e) {
+      throw workerDownErr('Worker 初始化失败：' + errText(e));
+    });
+  }
+
   /* ============ 模型面板渲染 ============ */
   function renderModelPanel() {
     var dir = activeDir();
@@ -2250,7 +2351,8 @@ a { color: var(--primary); }
     }
 
     if (ms.status === 'idle') {
-      if (ms.released && ms.cached) setModelMeta('该方向的模型已从内存释放以省内存；本地缓存保留，切回后自动从缓存载入、无需重新下载。');
+      if (liteEnabled() && dir === 'en-zh') setModelMeta('轻量模式已开启：英→中将使用 Bergamot 学生模型（约 56MB，加载内存峰值约为常规的 1/3）；中→英仍使用常规引擎。');
+      else if (ms.released && ms.cached) setModelMeta('该方向的模型已从内存释放以省内存；本地缓存保留，切回后自动从缓存载入、无需重新下载。');
       else if (ms.released) setModelMeta('该方向的模型已从内存释放以省内存；切回后会按需重新载入。');
       else setModelMeta('首次使用需联网下载模型（约 114MB），之后浏览器本地缓存，可离线复用；运行内存较原版约减半。');
     }
@@ -2573,12 +2675,17 @@ a { color: var(--primary); }
     /* v3.2.7：结果卡标注实际使用的模型仓库（回退时显示 Xenova 原版并注明） */
     var usedModel = meta && meta.modelId ? meta.modelId : c.id;
     var fallbackNote = meta && meta.fallback ? '（OptimaMT 失败已回退原版）' : '';
+    /* v3.3.0：轻量引擎标注；zh→en 开启轻量时提示回退 */
+    var liteSkipNote = res.dir === 'zh-en' && liteEnabled() ? ' · 轻量模式暂只支持英译中，本次使用常规引擎' : '';
+    var subtitleLine = meta && meta.lite
+      ? esc(c.short) + ' · 轻量引擎 Bergamot int8 · 模型源 ' + esc(hostOf(meta.host))
+      : esc(c.short) + ' · ' + esc(usedModel) + ' · dtype q8 · 模型源 ' + esc(hostOf(meta.host)) + esc(fallbackNote) + esc(liteSkipNote);
     resultEl.innerHTML =
       '<article class="translate-card">' +
         '<header class="translate-card__head">' +
           '<div>' +
             '<h2 class="panel__title">' + esc(c.outTitle) + '</h2>' +
-            '<p class="panel__subtitle">' + esc(c.short) + ' · ' + esc(usedModel) + ' · dtype q8 · 模型源 ' + esc(hostOf(meta.host)) + esc(fallbackNote) + '</p>' +
+            '<p class="panel__subtitle">' + subtitleLine + '</p>' +
           '</div>' +
           '<div class="translate-card__actions">' +
             '<span class="badge badge--accent">' + res.sentences + ' 句 · ' + res.ms + ' ms</span>' +
@@ -2681,6 +2788,11 @@ a { color: var(--primary); }
       if (!ms.pipe) {
         /* v3.2.5：主线程回退（Blob module Worker 不可用）提前告知——避免加载期间界面无响应被当成死机 */
         var loadingDetail = '首次使用需从网络下载约 114MB 模型，下载后浏览器会自动缓存。';
+        if (ms.lite) {
+          loadingDetail = '轻量模式：首次使用需从网络下载约 56MB 的 Bergamot 学生模型，下载后浏览器会自动缓存。';
+        } else if (liteEnabled() && dir === 'zh-en') {
+          loadingDetail = '轻量模式暂只支持英译中；本次中→英仍使用常规引擎（约 114MB）。';
+        }
         if (state.engineMode === 'main') {
           loadingDetail = '当前浏览器较旧，将使用主线程运行，加载与翻译期间界面可能短暂无响应，请耐心等待。' +
             '首次使用需从网络下载约 114MB 模型，下载后浏览器会自动缓存。';
@@ -2714,7 +2826,7 @@ a { color: var(--primary); }
         sentences: planInfo.queue.length,
         ms: Math.round(t1 - t0)
       };
-      showResult(state.result, { host: ms.host || (ms.host = ''), modelId: ms.modelId || c.id, fallback: !!ms.fallback });
+      showResult(state.result, { host: ms.host || (ms.host = ''), modelId: ms.modelId || c.id, fallback: !!ms.fallback, lite: !!ms.lite });
     } catch (e) {
       if (isCancelErr(e)) {
         resetCancelledDirs();
@@ -2878,6 +2990,26 @@ a { color: var(--primary); }
     syncAutoReleaseUI();
   });
 
+  /* ============ v3.3.0 轻量翻译引擎开关 ============ */
+  var liteToggle = $('lite-toggle');
+  function syncLiteToggleUI() {
+    if (liteToggle) liteToggle.checked = liteEnabled();
+  }
+  if (liteToggle) liteToggle.addEventListener('change', function () {
+    var on = !!liteToggle.checked;
+    try {
+      if (LS) { if (on) LS.setItem(LITE_KEY, '1'); else LS.removeItem(LITE_KEY); }
+    } catch (e) {}
+    syncLiteToggleUI();
+    /* 开关只影响下一次加载；已加载的管线不强行切换，避免方向切换闪烁 */
+    if (on) {
+      setModelMeta('已开启轻量翻译引擎：英→中方向将使用 Bergamot 学生模型（首次需下载约 56MB，之后本地缓存复用）；中→英仍使用常规引擎。');
+    } else {
+      setModelMeta('已关闭轻量翻译引擎：英→中方向将使用常规模型（OptimaMT 低内存版）。');
+    }
+    renderModelPanel();
+  });
+
   /* v3.2.6：崩溃恢复引导——上次模型加载中途页面崩溃（wq-neural-loading 标记残留）时显示，
      一键开启「翻译后自动释放」，或引导改用离线词典翻译 */
   function showCrashRecovery(info) {
@@ -2890,6 +3022,7 @@ a { color: var(--primary); }
       '或改用<a href="index.html#/translate">离线词典翻译</a>（index.html#/translate）。' +
       '<div class="confirm-actions">' +
         '<button class="btn btn--primary btn--sm" type="button" id="crash-enable-auto-release">一键开启自动释放</button>' +
+        '<button class="btn btn--primary btn--sm" type="button" id="crash-lite">切换轻量模式</button>' +
         '<button class="btn btn--ghost btn--sm" type="button" id="crash-dismiss">知道了</button>' +
       '</div>';
     el.hidden = false;
@@ -2899,6 +3032,14 @@ a { color: var(--primary); }
       syncAutoReleaseUI();
       el.hidden = true;
       setModelMeta('已开启「翻译完成后自动释放模型」：每次翻译完成后自动释放模型内存，下次翻译从本地缓存快速载入、无需重新下载。');
+    });
+    /* v3.3.0：一键切换轻量模式（Bergamot 学生模型，加载内存峰值约为常规的 1/3） */
+    var liteBtn = document.getElementById('crash-lite');
+    if (liteBtn) liteBtn.addEventListener('click', function () {
+      try { if (LS) LS.setItem(LITE_KEY, '1'); } catch (e) {}
+      syncLiteToggleUI();
+      el.hidden = true;
+      setModelMeta('已切换轻量模式：英→中方向将使用 Bergamot 学生模型（约 56MB，加载内存峰值约为常规的 1/3）；中→英仍使用常规引擎。');
     });
     var dismissBtn = document.getElementById('crash-dismiss');
     if (dismissBtn) dismissBtn.addEventListener('click', function () { el.hidden = true; });
@@ -2951,6 +3092,7 @@ a { color: var(--primary); }
   renderModelPanel();
   syncResidentToggleUI();
   syncAutoReleaseUI();
+  syncLiteToggleUI();
   /* v3.2.6：崩溃感知——读到上次加载中途崩溃残留的标记则提示引导，并立即清除
      （本次会话进入加载时会重写自己的标记；正常取消/失败路径不会再残留） */
   var crashMarkInfo = readLoadingMark();
@@ -2966,6 +3108,8 @@ a { color: var(--primary); }
       hasPipe: !!m.pipe,
       cached: m.cached,
       released: !!m.released,
+      /* v3.3.0：轻量引擎状态 */
+      lite: !!m.lite,
       host: m.host,
       /* v3.2.7：实际加载的仓库与回退状态 */
       modelId: m.modelId || '',
@@ -3042,6 +3186,8 @@ a { color: var(--primary); }
         residentToggle: residentEnabled(),
         /* v3.2.6：翻译完成后自动释放模型开关当前状态（默认 false） */
         autoRelease: autoReleaseEnabled(),
+        /* v3.3.0：轻量翻译引擎开关当前状态（默认 false，仅英→中生效） */
+        liteMode: liteEnabled(),
         models: { 'zh-en': publicModelState('zh-en'), 'en-zh': publicModelState('en-zh') },
         result: state.result ? { dir: state.result.dir, text: state.result.text, sentences: state.result.sentences, ms: state.result.ms } : null
       };
@@ -3071,6 +3217,8 @@ a { color: var(--primary); }
 <script type="text/plain" id="ort-mjs-inline">__ORT_MJS_INLINE__</script>
 <!-- ORT wasm 二进制 ort-wasm-simd-threaded.jsep.wasm（gzip 后 base64，构建脚本注入） -->
 <script type="text/plain" id="ort-wasm-gz-inline">__ORT_WASM_GZ__</script>
+<!-- v3.3.0：ORT JS API（onnxruntime-web 1.22.0 的 dist/ort.min.mjs，gzip 后 base64，构建脚本注入；轻量引擎内嵌回退用） -->
+<script type="text/plain" id="ort-api-gz-inline">__ORT_API_GZ_INLINE__</script>
 
 <!-- ============ 神经翻译 Worker 源码（v3.2.2：加载与推理迁入 Web Worker） ============
      主线程首次加载模型时才用 Blob URL + { type: 'module' } 创建；页面打开不创建、不发起任何自动网络请求。
@@ -3880,6 +4028,515 @@ async function disposePipe(pipe) {
   return { disposed: disposed, errors: errors };
 }
 
+/* ============ v3.3.0 轻量翻译引擎（Bergamot 学生模型，ORT 直跑 int8 ONNX） ============
+   仅 Worker 内运行：主线程 useLiteFor() 判定 en→zh + 轻量开关 + Worker 引擎后经 'load-lite' 进入。
+   模型 marcosremar2/firefox-translations-ucast-onnx 的 en-zh 目录（Firefox Translations 同源学生模型
+   的 ONNX int8 转换，MPL-2.0）：encoder int8 + SSRU 单步 decoder int8，5 文件共约 55.7MB。
+   自建下载（复用 guardedFetch 停顿重试）/缓存（Cache Storage / IndexedDB，URL 同键格式）/
+   分词（SentencePiece unigram Viterbi + byte fallback）/解码（SSRU 贪心）链路，不经 transformers.js。
+   推理协议与 scripts/verify-lite/ref-pipeline.py（金标准来源）逐项对齐：
+   - encoder：input_ids / attention_mask（int64 [1,W]）→ last_hidden_state（float32 [1,W,384]）
+   - decoder 单步：input_ids（int64 [1,1]，首步 32000=<pad>）、encoder_attention_mask、
+     encoder_hidden_states、use_cache_branch（bool [1]=false）、past_key_values.0-3.decoder.key
+     （float32 [1,1,T,384]，SSRU cell 原位状态，起步空 [1,1,0,384]）、past_key_values.4.decoder.key
+     （float32 [1,1,P,1] 位置累计）→ logits [1,1,32001] + present.*；输出 id 0=</s> 终止。 */
+var LITE_REPO = 'marcosremar2/firefox-translations-ucast-onnx/en-zh';
+var LITE_MODEL_LABEL = 'Bergamot en→zh（ucast int8 轻量）';
+var LITE_TRACKED = {
+  'lite/encoder_model.int8.onnx': 23135745,
+  'lite/decoder_model_merged.int8.onnx': 33146027,
+  'lite/vocab.json': 621460,
+  'lite/target_vocab.json': 586520,
+  'lite/source.tsv': 939409
+};
+var LITE_FILES = [
+  { key: 'lite/encoder_model.int8.onnx', name: 'encoder_model.int8.onnx' },
+  { key: 'lite/decoder_model_merged.int8.onnx', name: 'decoder_model_merged.int8.onnx' },
+  { key: 'lite/vocab.json', name: 'vocab.json' },
+  { key: 'lite/target_vocab.json', name: 'target_vocab.json' },
+  { key: 'lite/source.tsv', name: 'source.tsv' }
+];
+/* ORT JS API（onnxruntime-web 1.22.0，与 vendored wasm 运行库内嵌版本一致）多镜像：
+   动态 import ort.min.mjs（ESM API 壳约 350KB）；实际 wasm 运行库指向 wasmPaths
+   （复用常规引擎已就位的路径，或内嵌 Blob 解压）。 */
+var LITE_ORT_CDN = [
+  'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.min.mjs',
+  'https://fastly.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.min.mjs',
+  'https://gcore.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.min.mjs',
+  'https://unpkg.com/onnxruntime-web@1.22.0/dist/ort.min.mjs'
+];
+var LITE_DELTA = {"\u0001": "","\u0002": "","\u0003": "","\u0004": "","\u0005": "","\u0006": "","\u0007": "","\u0008": "","\u0009": " ","\u000a": " ","\u000b": "","\u000c": " ","\u000d": " ","\u000e": "","\u000f": "","\u0010": "","\u0011": "","\u0012": "","\u0013": "","\u0014": "","\u0015": "","\u0016": "","\u0017": "","\u0018": "","\u0019": "","\u001a": "","\u001b": "","\u001c": "","\u001d": "","\u001e": "","\u001f": "","\u007f": "","\u008f": "","\u009f": "","\u1680": " ","\u200b": " ","\u200c": " ","\u200d": " ","\u200e": " ","\u200f": " ","\u2028": " ","\u2029": " ","\u2581": " ","\ufeff": " ","\ufffd": " "};
+var LITE_SUPPRESS_SRC = "\ua7f2\ua7f3\ua7f4\uff5e\ud801\udf81\ud801\udf82\ud801\udf83\ud801\udf84\ud801\udf85\ud801\udf87\ud801\udf88\ud801\udf89\ud801\udf8a\ud801\udf8b\ud801\udf8c\ud801\udf8d\ud801\udf8e\ud801\udf8f\ud801\udf90\ud801\udf91\ud801\udf92\ud801\udf93\ud801\udf94\ud801\udf95\ud801\udf96\ud801\udf97\ud801\udf98\ud801\udf99\ud801\udf9a\ud801\udf9b\ud801\udf9c\ud801\udf9d\ud801\udf9e\ud801\udf9f\ud801\udfa0\ud801\udfa1\ud801\udfa2\ud801\udfa3\ud801\udfa4\ud801\udfa5\ud801\udfa6\ud801\udfa7\ud801\udfa8\ud801\udfa9\ud801\udfaa\ud801\udfab\ud801\udfac\ud801\udfad\ud801\udfae\ud801\udfaf\ud801\udfb0\ud801\udfb2\ud801\udfb3\ud801\udfb4\ud801\udfb5\ud801\udfb6\ud801\udfb7\ud801\udfb8\ud801\udfb9\ud801\udfba\ud838\udc30\ud838\udc31\ud838\udc32\ud838\udc33\ud838\udc34\ud838\udc35\ud838\udc36\ud838\udc37\ud838\udc38\ud838\udc39\ud838\udc3a\ud838\udc3b\ud838\udc3c\ud838\udc3d\ud838\udc3e\ud838\udc3f\ud838\udc40\ud838\udc41\ud838\udc42\ud838\udc43\ud838\udc44\ud838\udc45\ud838\udc46\ud838\udc47\ud838\udc48\ud838\udc49\ud838\udc4a\ud838\udc4b\ud838\udc4c\ud838\udc4d\ud838\udc4e\ud838\udc4f\ud838\udc50\ud838\udc51\ud838\udc52\ud838\udc53\ud838\udc54\ud838\udc55\ud838\udc56\ud838\udc57\ud838\udc58\ud838\udc59\ud838\udc5a\ud838\udc5b\ud838\udc5c\ud838\udc5d\ud838\udc5e\ud838\udc5f\ud838\udc60\ud838\udc61\ud838\udc62\ud838\udc63\ud838\udc64\ud838\udc65\ud838\udc66\ud838\udc67\ud838\udc68\ud838\udc69\ud838\udc6a\ud838\udc6b\ud838\udc6c\ud838\udc6d";
+var LITE_DELTA_KEYS = Object.keys(LITE_DELTA).sort(function (a, b) { return b.length - a.length; });
+var LITE_SUPPRESS_SET = new Set(Array.from(LITE_SUPPRESS_SRC));
+var LITE_SESSION_OPTIONS = {
+  executionProviders: ['wasm'],
+  graphOptimizationLevel: 'all',
+  enableCpuMemArena: false,
+  enableMemPattern: false,
+  executionMode: 'sequential'
+};
+var liteEng = {
+  ort: null, ortPromise: null,
+  loaded: false, host: '',
+  vocab: null, id2piece: null, scores: null, minScore: 0,
+  enc: null, dec: null
+};
+
+/* ---- 归一化：NFKC + charsmap 差集（delta 最长匹配优先，suppress 字符保持原样）----
+   与 scripts/verify-lite/norm-delta.py（对 spm nmt_nfkc 归一化对拍 30/30）同一逻辑。
+   Python 侧 ' '.join(s.split(' ')) 为恒等变换，仅 strip(' ') 生效——内部连续空格不折叠。
+   码点按 UTF-16 处理时对 SMP 字符（emoji 等）合并代理对，与 Python 按码点索引等价。 */
+function liteNormalize(text) {
+  var out = [];
+  var i = 0;
+  var n = text.length;
+  while (i < n) {
+    var m = null;
+    for (var k = 0; k < LITE_DELTA_KEYS.length; k++) {
+      var key = LITE_DELTA_KEYS[k];
+      if (text.startsWith(key, i)) { m = key; break; }
+    }
+    if (m !== null) { out.push(LITE_DELTA[m]); i += m.length; continue; }
+    var c0 = text.charCodeAt(i);
+    var ch, step;
+    if (c0 >= 0xD800 && c0 <= 0xDBFF && i + 1 < n && text.charCodeAt(i + 1) >= 0xDC00 && text.charCodeAt(i + 1) <= 0xDFFF) {
+      ch = text.substring(i, i + 2); step = 2;
+    } else {
+      ch = text.charAt(i); step = 1;
+    }
+    out.push(LITE_SUPPRESS_SET.has(ch) ? ch : ch.normalize('NFKC'));
+    i += step;
+  }
+  var s = out.join('');
+  s = s.replace(/^ +/, '').replace(/ +$/, '');
+  if (!s) return '';
+  return '\u2581' + s.split(' ').join('\u2581');
+}
+
+/* ---- SentencePiece unigram Viterbi 分词（max_len 32，UTF-8 byte fallback，未登录 piece → <unk>=1）----
+   与 ref-pipeline.py 的 viterbi() 同一算法与分数语义。 */
+function liteViterbiIds(norm) {
+  var n = norm.length;
+  var best = new Array(n + 1);
+  best[0] = { s: 0, ids: [] };
+  var scores = liteEng.scores;
+  var vocab = liteEng.vocab;
+  var floor = liteEng.minScore - 10;
+  for (var i = 0; i < n; i++) {
+    if (!best[i]) continue;
+    var bs = best[i].s;
+    var basePath = best[i].ids;
+    var cp = norm.codePointAt(i);
+    var cpStep = cp > 0xFFFF ? 2 : 1;
+    var maxL = Math.min(32, n - i);
+    for (var l = 1; l <= maxL; l++) {
+      var piece = norm.substr(i, l);
+      var sc = scores.get(piece);
+      if (sc === undefined) continue;
+      var cand = bs + sc;
+      var pid = vocab.get(piece);
+      if (!best[i + l] || cand > best[i + l].s) best[i + l] = { s: cand, ids: basePath.concat([pid != null ? pid : 1]) };
+    }
+    /* byte fallback：无任何 piece 命中到下一码点位置时，整码点取 UTF-8 字节 piece（分数和 - 10） */
+    if (!best[i + cpStep]) {
+      var enc = [];
+      if (cp < 0x80) enc = [cp];
+      else if (cp < 0x800) enc = [0xC0 | (cp >> 6), 0x80 | (cp & 63)];
+      else if (cp < 0x10000) enc = [0xE0 | (cp >> 12), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63)];
+      else enc = [0xF0 | (cp >> 18), 0x80 | ((cp >> 12) & 63), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63)];
+      var fsc = -10;
+      var fbIds = [];
+      for (var bi = 0; bi < enc.length; bi++) {
+        var bp = '<0x' + enc[bi].toString(16).toUpperCase().padStart(2, '0') + '>';
+        var bsc = scores.get(bp);
+        fsc += bsc !== undefined ? bsc : floor;
+        var bpid = vocab.get(bp);
+        fbIds.push(bpid != null ? bpid : 1);
+      }
+      best[i + cpStep] = { s: bs + fsc, ids: basePath.concat(fbIds) };
+    }
+  }
+  return best[n] ? best[n].ids : [];
+}
+
+function liteEncodeIds(text) {
+  var norm = liteNormalize(text);
+  if (!norm) return [0];
+  return liteViterbiIds(norm).concat([0]);
+}
+
+/* ---- 目标侧解码：piece 拼接 + <0xXX> byte 还原（errors='replace'）+ ▁→空格 + 首尾裁剪 ---- */
+var LITE_TD = null;
+function liteDecodeBytes(bytesArr) {
+  if (!LITE_TD) LITE_TD = new TextDecoder('utf-8');
+  return LITE_TD.decode(new Uint8Array(bytesArr));
+}
+function liteDetok(ids) {
+  var buf = [];
+  var bytesBuf = [];
+  for (var i = 0; i < ids.length; i++) {
+    var p = liteEng.id2piece.get(ids[i]);
+    if (p === undefined) p = '<unk>';
+    if (p.length === 6 && /^<0x[0-9A-Fa-f]{2}>$/.test(p)) {
+      bytesBuf.push(parseInt(p.substring(3, 5), 16));
+      continue;
+    }
+    if (bytesBuf.length) { buf.push(liteDecodeBytes(bytesBuf)); bytesBuf = []; }
+    buf.push(p);
+  }
+  if (bytesBuf.length) buf.push(liteDecodeBytes(bytesBuf));
+  return buf.join('').split('\u2581').join(' ').trim();
+}
+
+/* ---- ORT JS API 就位（CDN 4 镜像 → 内嵌 ort-api 回退；wasm 指向 vendored 运行库）---- */
+async function ensureLiteOrt(id, dir) {
+  if (liteEng.ort) return liteEng.ort;
+  if (liteEng.ortPromise) return liteEng.ortPromise;
+  liteEng.ortPromise = (async function () {
+    var mod = null, lastErr = null;
+    for (var i = 0; i < LITE_ORT_CDN.length; i++) {
+      try {
+        post({ t: 'phase', id: id, dir: dir, phase: 'engine', label: '正在加载轻量推理引擎（CDN ' + (i + 1) + '/' + LITE_ORT_CDN.length + '）' });
+        mod = await withTimeout(import(LITE_ORT_CDN[i]), CDN_TIMEOUT, 'CDN 超时');
+        if (!mod || !mod.InferenceSession || !mod.Tensor || !mod.env) throw new Error('ORT 模块不完整');
+        break;
+      } catch (e) { lastErr = e; mod = null; }
+    }
+    if (!mod) {
+      post({ t: 'phase', id: id, dir: dir, phase: 'engine', label: '正在加载内嵌轻量引擎…' });
+      var b64 = await needInline('ort-api');
+      if (!b64) throw new Error('轻量推理引擎缺失' + (lastErr ? '，且 CDN 不可用：' + errText(lastErr) : ''));
+      var bytes = b64ToBytes(b64); b64 = null;
+      var gz = await gunzip(bytes); bytes = null;
+      var blob = new Blob([gz], { type: 'text/javascript' }); gz = null;
+      var url = URL.createObjectURL(blob);
+      try { mod = await import(url); } finally { setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 30000); }
+      if (!mod || !mod.InferenceSession || !mod.Tensor || !mod.env) throw new Error('页面内嵌轻量引擎无法执行');
+    }
+    var wasmEnv = mod.env.wasm;
+    wasmEnv.numThreads = 1;
+    if (wasmState.mode && wasmState.paths) {
+      wasmEnv.wasmPaths = wasmState.paths;
+    } else {
+      post({ t: 'phase', id: id, dir: dir, phase: 'engine', label: '正在准备轻量 WASM 运行库…' });
+      var mjsB64 = await needInline('mjs');
+      var wasmB64 = await needInline('wasm');
+      if (!mjsB64 || !wasmB64) throw new Error('页面内嵌 WASM 运行库缺失');
+      var mjsBytes = b64ToBytes(mjsB64); mjsB64 = null;
+      var mjsBlob = new Blob([mjsBytes], { type: 'text/javascript' }); mjsBytes = null;
+      var gzb = b64ToBytes(wasmB64); wasmB64 = null;
+      var wasmBytes = await gunzip(gzb); gzb = null;
+      var wasmBlob = new Blob([wasmBytes], { type: 'application/wasm' });
+      var mjsUrl = URL.createObjectURL(mjsBlob); mjsBlob = null;
+      var wasmUrl = URL.createObjectURL(wasmBlob); wasmBlob = null;
+      wasmState.urls = { mjs: mjsUrl, wasm: wasmUrl };
+      wasmState.paths = { mjs: mjsUrl, wasm: wasmUrl };
+      wasmState.mode = 'inline';
+      wasmState.label = '页面内嵌（解压 ' + fmtMB(wasmBytes.length) + '）';
+      wasmBytes = null;
+      wasmEnv.wasmPaths = wasmState.paths;
+      post({ t: 'wasm', id: id, dir: dir, mode: 'inline', label: wasmState.label });
+    }
+    liteEng.ort = mod;
+    return mod;
+  })();
+  liteEng.ortPromise.catch(function () { liteEng.ortPromise = null; });
+  return liteEng.ortPromise;
+}
+
+/* ---- 缓存（与常规引擎同 Cache Storage / IndexedDB，键 = 完整模型 URL，互不冲突）---- */
+function liteUrlOf(host, name) {
+  var h = String(host || '');
+  if (h.slice(-1) !== '/') h += '/';
+  return h + LITE_REPO + '/resolve/main/' + name;
+}
+async function liteCacheGet(url) {
+  if (CFG.cacheMode === 'cache' && typeof caches !== 'undefined' && caches.open) {
+    try {
+      var cache = await caches.open(CACHE_NAME);
+      var hit = await cache.match(url);
+      if (hit) return hit;
+    } catch (e) {}
+  }
+  if (CFG.cacheMode === 'idb' && hasIdb()) {
+    var rec = await idbGet(url);
+    if (rec && rec.body) {
+      try {
+        var headers = new Headers();
+        if (rec.headers) {
+          for (var i = 0; i < rec.headers.length; i++) {
+            try { headers.set(rec.headers[i][0], rec.headers[i][1]); } catch (e2) {}
+          }
+        }
+        return new Response(rec.body, { status: rec.status || 200, statusText: rec.statusText || 'OK', headers: headers });
+      } catch (e3) { return null; }
+    }
+  }
+  return null;
+}
+async function liteCachePut(url, bytes) {
+  try {
+    if (CFG.cacheMode === 'cache' && typeof caches !== 'undefined' && caches.open) {
+      var cache = await caches.open(CACHE_NAME);
+      await cache.put(url, new Response(bytes, { status: 200, statusText: 'OK', headers: { 'Content-Type': 'application/octet-stream' } }));
+    } else if (CFG.cacheMode === 'idb' && hasIdb()) {
+      await idbPut(url, { body: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), status: 200, statusText: 'OK', headers: [['Content-Type', 'application/octet-stream']], ts: Date.now() });
+    }
+  } catch (e) {}
+}
+
+/* ---- 模型源：全 5 文件已缓存优先，其次按序探测 model.yml ---- */
+async function liteCachedHost(host) {
+  for (var i = 0; i < LITE_FILES.length; i++) {
+    var hit = await liteCacheGet(liteUrlOf(host, LITE_FILES[i].name));
+    if (!hit) return false;
+    try { await hit.cancel(); } catch (e) {}
+  }
+  return true;
+}
+async function liteProbeHost(host) {
+  return headOk(liteUrlOf(host, 'model.yml'), PROBE_TIMEOUT);
+}
+async function liteChooseHost() {
+  var order = (CFG.hosts || []).slice();
+  if (!order.length) order = ['https://huggingface.co/', 'https://hf-mirror.com/'];
+  var remembered = CFG.rememberedHost;
+  if (remembered && order.indexOf(remembered) > 0) {
+    order.splice(order.indexOf(remembered), 1);
+    order.unshift(remembered);
+  }
+  for (var i = 0; i < order.length; i++) {
+    if (await liteCachedHost(order[i])) return { host: order[i], cached: true, remember: false };
+  }
+  for (var j = 0; j < order.length; j++) {
+    if (await liteProbeHost(order[j])) return { host: order[j], cached: false, remember: true };
+  }
+  throw new Error('模型源不可达（' + order.map(hostOf).join(' / ') + ' 均无法访问）。首次使用需联网下载模型，请检查网络后重试。');
+}
+
+/* ---- 文件下载：content-length 预分配单缓冲（下载峰值 = 1×文件大小），guardedFetch 自带停顿重试 ---- */
+async function liteFetchFile(id, dir, url, key) {
+  post({ t: 'file', id: id, dir: dir, file: key, status: 'initiate', loaded: 0, total: LITE_TRACKED[key] || 0 });
+  var res = await fetch(url);
+  if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 'no response') + '：' + key);
+  var total = Number(res.headers.get('content-length')) || LITE_TRACKED[key] || 0;
+  var bytes = null;
+  if (res.body && res.body.getReader && total > 0) {
+    bytes = new Uint8Array(total);
+    var reader = res.body.getReader();
+    var got = 0, lastSent = 0;
+    while (true) {
+      var r = await reader.read();
+      if (r.done) break;
+      if (got + r.value.length > bytes.length) {
+        var grown = new Uint8Array(Math.max(bytes.length * 2, got + r.value.length));
+        grown.set(bytes.subarray(0, got), 0);
+        bytes = grown; grown = null;
+      }
+      bytes.set(r.value, got);
+      got += r.value.length;
+      var now = Date.now();
+      if (now - lastSent >= 100) { lastSent = now; post({ t: 'file', id: id, dir: dir, file: key, status: 'progress', loaded: got, total: bytes.length }); }
+    }
+    if (got !== bytes.length) bytes = bytes.subarray(0, got);
+  } else {
+    var buf = await res.arrayBuffer();
+    bytes = new Uint8Array(buf);
+    buf = null;
+  }
+  post({ t: 'file', id: id, dir: dir, file: key, status: 'done', loaded: bytes.length, total: bytes.length });
+  await liteCachePut(url, bytes);
+  return bytes;
+}
+async function liteGetFile(id, dir, host, file) {
+  var url = liteUrlOf(host, file.name);
+  var hit = await liteCacheGet(url);
+  if (hit) {
+    var ab = await hit.arrayBuffer();
+    var bytes = new Uint8Array(ab);
+    ab = null;
+    post({ t: 'file', id: id, dir: dir, file: file.key, status: 'done', loaded: bytes.length, total: bytes.length });
+    return bytes;
+  }
+  return await liteFetchFile(id, dir, url, file.key);
+}
+
+/* ---- 词表/分数表解析（vocab piece→id、target_vocab id→piece、source.tsv piece→score）---- */
+function liteParseTables(vocabBytes, tvocabBytes, tsvBytes) {
+  var td = new TextDecoder('utf-8');
+  var vocab = new Map();
+  try {
+    var vo = JSON.parse(td.decode(vocabBytes));
+    for (var k in vo) { if (Object.prototype.hasOwnProperty.call(vo, k)) vocab.set(k, vo[k]); }
+  } catch (e) { throw new Error('源词表解析失败：' + errText(e)); }
+  var id2piece = new Map();
+  try {
+    var to = JSON.parse(td.decode(tvocabBytes));
+    for (var k2 in to) { if (Object.prototype.hasOwnProperty.call(to, k2)) id2piece.set(to[k2], k2); }
+  } catch (e2) { throw new Error('目标词表解析失败：' + errText(e2)); }
+  var scores = new Map();
+  var min = Infinity;
+  try {
+    var lines = td.decode(tsvBytes).split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      if (!line) continue;
+      var tab = line.indexOf('\t');
+      if (tab < 0) continue;
+      var sc = parseFloat(line.substring(tab + 1));
+      if (!isFinite(sc)) continue;
+      scores.set(line.substring(0, tab), sc);
+      if (sc < min) min = sc;
+    }
+  } catch (e3) { throw new Error('分词分数表解析失败：' + errText(e3)); }
+  if (!vocab.size || !id2piece.size || !scores.size) throw new Error('轻量模型词表为空');
+  liteEng.vocab = vocab;
+  liteEng.id2piece = id2piece;
+  liteEng.scores = scores;
+  liteEng.minScore = min;
+}
+
+/* ---- 轻量会话释放：ORT 会话 + 词表一并归还（重载走本地缓存，重解析毫秒级）---- */
+async function liteDispose(pipe) {
+  var errors = [];
+  if (!pipe || !pipe.__lite) return { disposed: false, errors: errors };
+  var disposed = false;
+  try { if (liteEng.enc && liteEng.enc.release) { await liteEng.enc.release(); disposed = true; } } catch (e1) { errors.push('enc.release: ' + errText(e1)); }
+  try { if (liteEng.dec && liteEng.dec.release) { await liteEng.dec.release(); disposed = true; } } catch (e2) { errors.push('dec.release: ' + errText(e2)); }
+  liteEng.enc = null;
+  liteEng.dec = null;
+  liteEng.loaded = false;
+  liteEng.vocab = null;
+  liteEng.id2piece = null;
+  liteEng.scores = null;
+  liteEng.minScore = 0;
+  return { disposed: disposed, errors: errors };
+}
+
+/* ---- 轻量加载主流程（对应常规 handleLoad；阶段/进度/主机消息协议完全一致）---- */
+async function handleLoadLite(m) {
+  CURRENT_ID = m.id;
+  CURRENT_DIR = m.dir;
+  var dir = m.dir;
+  try {
+    /* 防御性释放其他方向残留管线（同 handleLoad：仅低内存设备 keepOthers=false 时执行） */
+    if (!CFG.keepOthers) {
+      for (var other in pipes) {
+        if (!Object.prototype.hasOwnProperty.call(pipes, other)) continue;
+        if (other === dir || !pipes[other]) continue;
+        var rel = pipes[other].__lite ? await liteDispose(pipes[other]) : await disposePipe(pipes[other]);
+        delete pipes[other];
+        post({ t: 'released', id: 0, dir: other, disposed: rel.disposed, errors: rel.errors, auto: true });
+      }
+    }
+    post({ t: 'phase', id: m.id, dir: dir, phase: 'engine', label: '正在加载轻量推理引擎' });
+    var ort = await ensureLiteOrt(m.id, dir);
+    post({ t: 'phase', id: m.id, dir: dir, phase: 'probe', label: '正在探测模型源（huggingface.co → hf-mirror.com）' });
+    var pick = await liteChooseHost();
+    post({ t: 'host', id: m.id, dir: dir, host: pick.host, cached: pick.cached, remember: pick.remember });
+    if (pick.cached) {
+      post({ t: 'phase', id: m.id, dir: dir, phase: 'cache', label: '正在读取本地缓存模型文件' });
+    } else {
+      post({ t: 'phase', id: m.id, dir: dir, phase: 'download', label: '正在下载轻量模型（约 56MB）' });
+    }
+    var t0 = Date.now();
+    var encBytes = null, decBytes = null, vocabBytes = null, tvocabBytes = null, tsvBytes = null;
+    for (var i = 0; i < LITE_FILES.length; i++) {
+      var f = LITE_FILES[i];
+      var bytes = await liteGetFile(m.id, dir, pick.host, f);
+      if (f.name === 'encoder_model.int8.onnx') encBytes = bytes;
+      else if (f.name === 'decoder_model_merged.int8.onnx') decBytes = bytes;
+      else if (f.name === 'vocab.json') vocabBytes = bytes;
+      else if (f.name === 'target_vocab.json') tvocabBytes = bytes;
+      else if (f.name === 'source.tsv') tsvBytes = bytes;
+      bytes = null;
+    }
+    post({ t: 'phase', id: m.id, dir: dir, phase: 'session', label: '正在解析并初始化轻量模型（约 56MB）' });
+    liteParseTables(vocabBytes, tvocabBytes, tsvBytes);
+    vocabBytes = null; tvocabBytes = null; tsvBytes = null;
+    /* 会话串行创建（内存峰值 = 单模型权重 + 一份文件字节）；创建完成即弃字节引用 */
+    liteEng.enc = await ort.InferenceSession.create(encBytes, LITE_SESSION_OPTIONS);
+    encBytes = null;
+    liteEng.dec = await ort.InferenceSession.create(decBytes, LITE_SESSION_OPTIONS);
+    decBytes = null;
+    if (pipes[dir]) { try { await (pipes[dir].__lite ? liteDispose(pipes[dir]) : disposePipe(pipes[dir])); } catch (eOld) {} }
+    pipes[dir] = { __lite: true, dir: dir };
+    liteEng.loaded = true;
+    liteEng.host = pick.host;
+    /* v3.2.6 同款：就绪即 revoke 内嵌 WASM Blob URL（编译进 wasm 堆后字节副本可回收） */
+    try { revokeWorkerInlineWasmBlobs(); } catch (eRev) {}
+    post({ t: 'ready', id: m.id, dir: dir, host: pick.host, cached: pick.cached, ms: Date.now() - t0, modelId: LITE_MODEL_LABEL, lite: true });
+  } catch (e) {
+    post({ t: 'load-error', id: m.id, dir: dir, message: errText(e) });
+  }
+}
+
+/* ---- 轻量推理：编码 → encoder → SSRU 贪心解码（首步 <pad>=32000，id 0=</s> 终止，上限 256 步）---- */
+async function liteTranslateSentence(text) {
+  var ort = liteEng.ort;
+  var ids = liteEncodeIds(String(text || ''));
+  var W = ids.length;
+  if (W <= 1) return '';
+  var maskData = new BigInt64Array(W);
+  for (var i = 0; i < W; i++) maskData[i] = 1n;
+  var mask = new ort.Tensor('int64', maskData, [1, W]);
+  var encOut = await liteEng.enc.run({
+    input_ids: new ort.Tensor('int64', BigInt64Array.from(ids, function (v) { return BigInt(v); }), [1, W]),
+    attention_mask: mask
+  });
+  var ehs = encOut.last_hidden_state;
+  var pasts = [null, null, null, null];
+  var pos = new ort.Tensor('float32', new Float32Array(0), [1, 1, 0, 1]);
+  var tok = 32000;
+  var outIds = [];
+  for (var step = 0; step < 256; step++) {
+    var feeds = {
+      input_ids: new ort.Tensor('int64', BigInt64Array.of(BigInt(tok)), [1, 1]),
+      encoder_attention_mask: mask,
+      encoder_hidden_states: ehs,
+      use_cache_branch: new ort.Tensor('bool', new Uint8Array([0]), [1]),
+      'past_key_values.4.decoder.key': pos
+    };
+    for (var l = 0; l < 4; l++) {
+      feeds['past_key_values.' + l + '.decoder.key'] = pasts[l] || new ort.Tensor('float32', new Float32Array(0), [1, 1, 0, 384]);
+    }
+    var r = await liteEng.dec.run(feeds);
+    var lg = r.logits.data;
+    var am = 0;
+    for (var j = 1; j < lg.length; j++) { if (lg[j] > lg[am]) am = j; }
+    tok = am;
+    if (tok === 0) break;
+    outIds.push(tok);
+    for (var l2 = 0; l2 < 4; l2++) pasts[l2] = r['present.' + l2 + '.decoder.key'];
+    pos = r['present.4.decoder.key'];
+  }
+  return liteDetok(outIds);
+}
+
+async function translateLite(m) {
+  if (!liteEng.loaded || !liteEng.enc || !liteEng.dec) {
+    post({ t: 'translate-error', id: m.id, message: '轻量模型尚未加载' });
+    return;
+  }
+  var total = m.items.length;
+  var out = new Array(total);
+  try {
+    for (var i = 0; i < total; i++) {
+      var it = m.items[i];
+      try {
+        out[i] = await liteTranslateSentence(it.text);
+      } catch (e) {
+        throw new Error('推理失败：' + errText(e));
+      }
+      post({ t: 'sentence', id: m.id, done: i + 1, total: total });
+    }
+    post({ t: 'translated', id: m.id, texts: out });
+  } catch (e) {
+    post({ t: 'translate-error', id: m.id, message: errText(e) });
+  }
+}
+
 async function handleLoad(m) {
   CURRENT_ID = m.id;
   CURRENT_DIR = m.dir;
@@ -3915,7 +4572,7 @@ async function handleLoad(m) {
       for (var other in pipes) {
         if (!Object.prototype.hasOwnProperty.call(pipes, other)) continue;
         if (other === dir || !pipes[other]) continue;
-        var rel = await disposePipe(pipes[other]);
+        var rel = pipes[other].__lite ? await liteDispose(pipes[other]) : await disposePipe(pipes[other]);
         delete pipes[other];
         post({ t: 'released', id: 0, dir: other, disposed: rel.disposed, errors: rel.errors, auto: true });
       }
@@ -3962,7 +4619,7 @@ async function handleLoad(m) {
         throw new Error('模型加载失败：' + errText(lastErr));
       }
     }
-    if (pipes[dir]) { try { await disposePipe(pipes[dir]); } catch (eOld) {} }
+    if (pipes[dir]) { try { await (pipes[dir].__lite ? liteDispose(pipes[dir]) : disposePipe(pipes[dir])); } catch (eOld) {} }
     pipes[dir] = pipe;
     /* v3.2.6：首次加载成功后 revoke 内嵌 WASM Blob URL（wasm 已编译进内存，Blob 副本可回收） */
     try { revokeWorkerInlineWasmBlobs(); } catch (eRev) {}
@@ -3974,6 +4631,8 @@ async function handleLoad(m) {
 }
 
 async function handleTranslate(m) {
+  /* v3.3.0：轻量会话走自建推理链路（translateLite），不进 transformers.js 管线 */
+  if (m.lite) { await translateLite(m); return; }
   var pipe = pipes[m.dir];
   if (!pipe) {
     post({ t: 'translate-error', id: m.id, message: '模型尚未加载' });
@@ -4009,7 +4668,11 @@ async function handleRelease(m) {
   try {
     var pipe = pipes[m.dir];
     var res = { disposed: false, errors: [] };
-    if (pipe) {
+    if (pipe && pipe.__lite) {
+      /* v3.3.0：轻量会话释放（ORT 会话 + 词表） */
+      res = await liteDispose(pipe);
+      delete pipes[m.dir];
+    } else if (pipe) {
       res = await disposePipe(pipe);
       delete pipes[m.dir];
     }
@@ -4031,7 +4694,8 @@ self.onmessage = function (ev) {
     if (cb) { delete inlinePending[m.req]; cb(m.b64); }
     return;
   }
-  if (m.t === 'load') {
+  /* v3.3.0：'load' / 'load-lite' 合并入口——同一 cfg 结构，轻量走 handleLoadLite */
+  if (m.t === 'load' || m.t === 'load-lite') {
     var cfg = m.cfg || {};
     CFG = {
       cdn: cfg.cdn || [],
@@ -4039,13 +4703,15 @@ self.onmessage = function (ev) {
       rememberedHost: cfg.rememberedHost || null,
       tracked: cfg.tracked || {},
       stallMs: (cfg.stallMs && cfg.stallMs >= 200) ? cfg.stallMs : STALL_MS,
+      /* v3.2.5 修复：noStream 此前在 CFG 构造中被丢弃，NO_STREAM 恒为 false */
+      noStream: !!cfg.noStream,
       cacheMode: cfg.cacheMode || 'none',
       keepOthers: !!cfg.keepOthers
     };
     TRACKED = CFG.tracked;
     STALL_LIMIT = CFG.stallMs;
     NO_STREAM = !!CFG.noStream; /* v3.2.5：无流式下载环境开关（下载禁停顿计时 / 180s 总上限） */
-    enqueue(function () { return handleLoad(m); });
+    enqueue(function () { return m.t === 'load-lite' ? handleLoadLite(m) : handleLoad(m); });
     return;
   }
   if (m.t === 'translate') {

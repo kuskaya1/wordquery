@@ -1,0 +1,32 @@
+[
+  [
+    "encoder_model.int8.onnx",
+    36593790,
+    "33b4341800a78031ecbedab7633e1a64050ed38d8d9267d597f411045bc08823",
+    "ok"
+  ],
+  [
+    "decoder_model_merged.int8.onnx",
+    56645463,
+    "b9659afdb256f7de287ae4284a957d0264965d4e4b885866e0bf99a75d5f1379",
+    "ok"
+  ],
+  [
+    "vocab.json",
+    1238174,
+    "553539308456273292525ac28dbc4405608739e3047986b408667884ccef751a",
+    "ok"
+  ],
+  [
+    "target_vocab.json",
+    1238190,
+    "b394e5c3f59aad13404da5682c6ea048e8d0f8502891d08f35b4f9a0f2d76639",
+    "ok"
+  ],
+  [
+    "source.tsv",
+    1869525,
+    "b7e883f0b59de083de4ae4920371fd39bb217599e086d7a7526abe3a8eb24cc2",
+    "ok"
+  ]
+]

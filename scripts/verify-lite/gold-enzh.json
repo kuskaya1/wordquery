@@ -1,0 +1,82 @@
+[
+ {
+  "src": "Hello, world!",
+  "translation": "你好,世界!",
+  "npieces": 6
+ },
+ {
+  "src": "The weather is very good today.",
+  "translation": "今天天气很好。",
+  "npieces": 4
+ },
+ {
+  "src": "I don't know what you're talking about.",
+  "translation": "我不知道你在说什么。",
+  "npieces": 4
+ },
+ {
+  "src": "In 2024, Beijing hosted over 1,000 events.",
+  "translation": "2024年,北京举办了1000多场活动。",
+  "npieces": 11
+ },
+ {
+  "src": "Dr. Smith said: \"it costs $5.50\" — really?",
+  "translation": "史密斯博士说:“价格是5.50美元”——真的吗?",
+  "npieces": 13
+ },
+ {
+  "src": "The People's Republic of China was founded in 1949.",
+  "translation": "中华人民共和国成立于1949年。",
+  "npieces": 6
+ },
+ {
+  "src": "Tom & Jerry went to McDonald’s at 3 p.m.",
+  "translation": "汤姆和杰瑞下午3点去了麦当劳。",
+  "npieces": 11
+ },
+ {
+  "src": "Covid-19 changed everything; GDP fell by 5%.",
+  "translation": "新冠疫情改变了一切;GDP下降了5%。",
+  "npieces": 10
+ },
+ {
+  "src": "Machine learning models convert text from one language to another automatically.",
+  "translation": "机器学习模型会自动将文本从一种语言转换为另一种语言。",
+  "npieces": 13
+ },
+ {
+  "src": "On December 19, 2026, the temperature dropped to -12°C in Harbin; over 100 flights were cancelled.",
+  "translation": "2026年12月19日,哈尔滨的气温降至-12°C;超过100个航班被取消。",
+  "npieces": 23
+ },
+ {
+  "src": "Prof. Zhang’s team published 3 papers in Nature & Science (impact factor: 50+).",
+  "translation": "张教授的团队发表了三篇论文《自然与科学》(影响因子:50多篇)。",
+  "npieces": 19
+ },
+ {
+  "src": "E-mail me at user@example.com or visit https://example.com/path?q=1.",
+  "translation": "请发送邮件至 user@example.com 或访问 https://example.com/path?q=1。",
+  "npieces": 36
+ },
+ {
+  "src": "It's a test—with em–dash and… ellipsis.",
+  "translation": "这是一个测试——使用em-dash和......椭圆。",
+  "npieces": 14
+ },
+ {
+  "src": "The Great Wall of China attracts millions of tourists every year.",
+  "translation": "中国长城每年吸引数百万游客。",
+  "npieces": 8
+ },
+ {
+  "src": "She said: \"Learning never exhausts the mind.\" — Leonardo da Vinci",
+  "translation": "她说:“学习永远不会耗尽理智。”——列奥纳多·达·芬奇",
+  "npieces": 17
+ },
+ {
+  "src": "My phone number is +86 138 0000 0000.",
+  "translation": "我的电话号码是+86 138 0000 0000。",
+  "npieces": 12
+ }
+]
